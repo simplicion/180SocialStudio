@@ -113,17 +113,21 @@ jobs:
             pm2 save
 
             echo "=== [6/6] Verifying Backend Health ==="
+            HEALTH_OK=0
             for i in $(seq 1 20); do
               if curl -fsS http://127.0.0.1:4005/health; then
-                echo ""
-                echo "Backend successfully deployed to EC2 ($HOST)!"
-                exit 0
+                HEALTH_OK=1
+                break
               fi
               sleep 2
             done
-            echo "Health check failed after 40s"
-            pm2 logs 180socialstudio-backend --lines 30 --nostream || true
-            exit 1
+            if [ "$HEALTH_OK" -ne 1 ]; then
+              echo "Health check failed after 40s"
+              pm2 logs 180socialstudio-backend --lines 30 --nostream || true
+              exit 1
+            fi
+            echo ""
+            echo "Backend successfully deployed to EC2!"
           EOF
 
   build-android:
