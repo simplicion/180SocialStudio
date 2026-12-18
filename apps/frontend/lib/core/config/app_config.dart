@@ -28,7 +28,7 @@ class AppConfig {
     if (kDebugMode) {
       return 'http://$_localHost:4007';
     }
-    return 'http://18.204.239.69';
+    return 'https://api.180workspace.com';
   }
 
   /// Origin of the web app. Used to build shareable links such as `/review/<token>`.

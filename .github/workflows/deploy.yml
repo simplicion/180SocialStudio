@@ -199,7 +199,7 @@ jobs:
       - name: Build Android Release APK
         working-directory: apps/frontend
         env:
-          API_BASE_URL: ${{ secrets.API_BASE_URL || 'http://18.204.239.69' }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL || 'https://api.180workspace.com' }}
         run: |
           flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=180_CLIENT_ID="180_client_e87f2d5fcf3a20b6613ca1f0b10bb3de"
           cp build/app/outputs/flutter-apk/app-release.apk ../../180-social-studio-release.apk
@@ -207,7 +207,7 @@ jobs:
       - name: Build Android Release App Bundle (AAB)
         working-directory: apps/frontend
         env:
-          API_BASE_URL: ${{ secrets.API_BASE_URL || 'http://18.204.239.69' }}
+          API_BASE_URL: ${{ secrets.API_BASE_URL || 'https://api.180workspace.com' }}
         run: |
           flutter build appbundle --release --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=180_CLIENT_ID="180_client_e87f2d5fcf3a20b6613ca1f0b10bb3de"
           cp build/app/outputs/bundle/release/app-release.aab ../../180-social-studio-release.aab
