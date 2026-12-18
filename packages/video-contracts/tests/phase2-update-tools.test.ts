@@ -55,7 +55,7 @@ function run(client: MobileEditIR, calls: Array<{ name: string; args: any }>) {
 }
 
 test("parity manifest: every public TimelineOps operation maps to a Director tool or says why it is UI-only", () => {
-  const dart = readFileSync(join(__dirname, "../../../apps/social-studio-mobile/lib/features/studio/timeline_ops.dart"), "utf8");
+  const dart = readFileSync(join(__dirname, "../../../apps/frontend/lib/features/studio/timeline_ops.dart"), "utf8");
   const ops = [...dart.matchAll(/^ {2}static MobileEditIr ([a-zA-Z]+)\(/gm)].map((m) => m[1]).sort();
   assert.deepEqual(Object.keys(manifest).sort(), ops, "manifest keys = TimelineOps operations");
   const tools = new Set(DIRECTOR_TOOL_SPECS.map((s) => s.name as string));

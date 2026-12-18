@@ -1,5 +1,5 @@
 /**
- * Generates apps/social-studio-mobile/lib/features/studio/caption_languages_data.dart from CAPTION_LANGUAGES
+ * Generates apps/frontend/lib/features/studio/caption_languages_data.dart from CAPTION_LANGUAGES
  * (src/caption-languages.ts). Run: npx tsx packages/video-contracts/scripts/gen-caption-languages-dart.ts
  * tests/caption-languages.test.ts fails when the Dart file is not what this script would write.
  */
@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CAPTION_LANGUAGES } from "../src/caption-languages";
 
-export const DART_LANGUAGES_PATH = join(__dirname, "../../../apps/social-studio-mobile/lib/features/studio/caption_languages_data.dart");
+export const DART_LANGUAGES_PATH = join(__dirname, "../../../apps/frontend/lib/features/studio/caption_languages_data.dart");
 
 const str = (v: string | null): string => (v === null ? "null" : `'${v.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\$/g, "\\$")}'`);
 const list = (v: string[]): string => `[${v.map(str).join(", ")}]`;

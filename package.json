@@ -7,7 +7,7 @@
     "build": "turbo run build",
     "dev": "node scripts/dev-runner.js",
     "dev:backend": "pnpm --filter @workspace/social-studio-backend dev",
-    "dev:mobile": "cd apps/social-studio-mobile && flutter run",
+    "dev:mobile": "cd apps/frontend && flutter run",
     "db:generate": "pnpm --filter @workspace/db-social-studio generate",
     "db:push": "pnpm --filter @workspace/db-social-studio db:push",
     "db:migrate": "pnpm --filter @workspace/db-social-studio migrate:dev",

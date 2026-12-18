@@ -7,8 +7,8 @@ The standalone, autonomous AI-powered Social Media & Video Production Platform f
 ```
 180 social studio/
 ├── apps/
-│   ├── 180-social-studio-backend/  # Express API (Port 4005): Social Media, AI Director, Video Editor APIs
-│   └── social-studio-mobile/       # Flutter Multi-Platform App (Android, iOS, Desktop)
+│   ├── backend/                    # Express API (Port 4005): Social Media, AI Director, Video Editor APIs
+│   └── frontend/                   # Flutter Multi-Platform App (Android, iOS, Desktop)
 ├── packages/
 │   ├── db-social-studio/           # Dedicated Prisma schema (Creator Profiles, Posts, Brand Voices, Review Sessions)
 │   ├── domains/

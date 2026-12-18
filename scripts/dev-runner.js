@@ -132,7 +132,7 @@ async function start() {
 
   const device = getFlutterDevice();
   console.log(`  [backend] -> http://localhost:${PORT} (Social & Video API)`);
-  console.log(`  [client]  -> apps/social-studio-mobile (Target: [${device}])\n`);
+  console.log(`  [client]  -> apps/frontend (Target: [${device}])\n`);
 
   let cleaningUp = false;
   let backend = null;
@@ -172,7 +172,7 @@ async function start() {
 
   // 3. Launch Flutter App
   console.log(`\x1b[35m[dev-runner] 📱 Launching Flutter App on [${device}]...\x1b[0m`);
-  const clientId = rootEnv['180_CLIENT_ID'] || process.env['180_CLIENT_ID'] || '180_client_a61725d6de73908b150480da80991fc4';
+  const clientId = rootEnv['180_CLIENT_ID'] || process.env['180_CLIENT_ID'] || '180_client_e87f2d5fcf3a20b6613ca1f0b10bb3de';
   const identityAuthUrl = rootEnv['IDENTITY_AUTH_URL'] || 'https://profile.180core.cloud';
   const identityServerUrl = rootEnv['IDENTITY_SERVER_URL'] || 'https://api.180core.cloud';
   const apiBaseUrl = `http://localhost:${PORT}`;
@@ -192,7 +192,7 @@ async function start() {
       : `${flutterBin} run -d ${device} ${dartDefines}`;
 
   const flutter = spawn(flutterCmd, {
-    cwd: path.join(rootDir, 'apps', 'social-studio-mobile'),
+    cwd: path.join(rootDir, 'apps', 'frontend'),
     shell: true,
     stdio: 'inherit',
   });

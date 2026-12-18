@@ -1,5 +1,5 @@
 {
-  "$comment": "Every public static TimelineOps operation (apps/social-studio-mobile/lib/features/studio/timeline_ops.dart) mapped to the AI Director tool that does the same, or to 'ui-only: <reason>'. Checked by packages/video-contracts/tests/director-tool-parity.test.ts and apps/social-studio-mobile/test/director_tool_parity_test.dart: adding a TimelineOps operation without a mapping fails both.",
+  "$comment": "Every public static TimelineOps operation (apps/frontend/lib/features/studio/timeline_ops.dart) mapped to the AI Director tool that does the same, or to 'ui-only: <reason>'. Checked by packages/video-contracts/tests/director-tool-parity.test.ts and apps/frontend/test/director_tool_parity_test.dart: adding a TimelineOps operation without a mapping fails both.",
   "ops": {
     "addBroll": "insertBroll",
     "addCaption": "addCaption",

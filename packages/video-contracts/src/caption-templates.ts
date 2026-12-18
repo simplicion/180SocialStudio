@@ -1,6 +1,6 @@
 /**
  * Caption template catalog (captions v2, Phase 4). One catalog for the AI Director, the server compiler and the
- * phone (apps/social-studio-mobile/lib/features/studio/caption_catalog.g.dart is GENERATED from this file by
+ * phone (apps/frontend/lib/features/studio/caption_catalog.g.dart is GENERATED from this file by
  * scripts/gen-caption-catalog.ts; a test fails when it is stale).
  *
  * Each template is a full Caption Style Spec v2 (`styleV2`) plus a flat v1 `style` derived from it, so renderers
