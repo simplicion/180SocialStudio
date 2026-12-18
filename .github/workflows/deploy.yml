@@ -90,8 +90,9 @@ jobs:
               bash services/trend-worker/setup.sh || true
             fi
 
-            # Speaker diarization worker (needs ffmpeg; the model downloads with HF_TOKEN from the backend .env).
-            if [ -d "services/diarize-worker" ] && [ ! -f "services/diarize-worker/.venv/bin/uvicorn" ] && command -v ffmpeg >/dev/null; then
+            # Speaker diarization worker (needs ffmpeg and HF_TOKEN in apps/backend/.env for gated pyannote weights).
+            if [ -d "services/diarize-worker" ] && [ ! -f "services/diarize-worker/.venv/bin/uvicorn" ] && command -v ffmpeg >/dev/null \
+               && grep -q '^HF_TOKEN=' apps/backend/.env 2>/dev/null; then
               echo "Setting up diarize-worker Python environment..."
               bash services/diarize-worker/setup.sh || true
             fi
@@ -112,10 +113,17 @@ jobs:
             pm2 save
 
             echo "=== [6/6] Verifying Backend Health ==="
-            sleep 4
-            curl -fsS http://127.0.0.1:4005/health
-            echo ""
-            echo "Backend successfully deployed to EC2 ($HOST)!"
+            for i in $(seq 1 20); do
+              if curl -fsS http://127.0.0.1:4005/health; then
+                echo ""
+                echo "Backend successfully deployed to EC2 ($HOST)!"
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Health check failed after 40s"
+            pm2 logs 180socialstudio-backend --lines 30 --nostream || true
+            exit 1
           EOF
 
   build-android:
