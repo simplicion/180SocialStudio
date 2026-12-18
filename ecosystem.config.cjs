@@ -2,11 +2,11 @@ const fs = require('fs');
 const path = require('path');
 
 /**
- * The backend reads its secrets from apps/180-social-studio-backend/.env itself (dotenv in server.ts). The trend
+ * The backend reads its secrets from apps/backend/.env itself (dotenv in server.ts). The trend
  * worker is a Python process, so pm2 hands it the few values it needs from that SAME file: one place to set them.
  */
 function backendEnv() {
-  const file = path.join(__dirname, 'apps/180-social-studio-backend/.env');
+  const file = path.join(__dirname, 'apps/backend/.env');
   try {
     return require('dotenv').parse(fs.readFileSync(file));
   } catch {
@@ -21,7 +21,7 @@ module.exports = {
     {
       name: '180socialstudio-backend',
       script: 'node_modules/.bin/tsx',
-      args: 'apps/180-social-studio-backend/src/server.ts',
+      args: 'apps/backend/src/server.ts',
       cwd: __dirname,
       exec_mode: 'fork',
       instances: 1,

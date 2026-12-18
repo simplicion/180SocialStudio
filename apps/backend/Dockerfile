@@ -25,7 +25,7 @@ ENV NODE_ENV=production
 
 COPY --from=installer /app .
 
-WORKDIR /app/apps/180-social-studio-backend
+WORKDIR /app/apps/backend
 
 EXPOSE 4005
 ENV PORT=4005

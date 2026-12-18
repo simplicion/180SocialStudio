@@ -12,10 +12,9 @@ concurrency:
 
 jobs:
   deploy-backend:
-    name: Deploy Backend to AWS EC2 (Prince Account)
-    if: false # Server removed from AWS
+    name: Deploy Backend to AWS EC2 (t3.medium Spot)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout Code
@@ -24,14 +23,18 @@ jobs:
       - name: Deploy to EC2 via Native OpenSSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_KEY }}
-          HOST: ${{ secrets.EC2_HOST || '18.207.84.197' }}
+          HOST: ${{ secrets.EC2_HOST }}
           USER: ${{ secrets.EC2_USERNAME || 'ubuntu' }}
         run: |
+          if [ -z "$HOST" ] || [ -z "$SSH_PRIVATE_KEY" ]; then
+            echo "Missing EC2_HOST or EC2_SSH_KEY repository secret."
+            exit 1
+          fi
           mkdir -p ~/.ssh
           printf "%s\n" "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
-          ssh -o StrictHostKeyChecking=no -i ~/.ssh/deploy_key "$USER@$HOST" bash -l << 'EOF'
+          ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 -i ~/.ssh/deploy_key "$USER@$HOST" bash -l << 'EOF'
             set -e
             [ -s "$HOME/.nvm/nvm.sh" ] && . "$HOME/.nvm/nvm.sh"
             [ -s "$HOME/.profile" ] && . "$HOME/.profile"
@@ -43,7 +46,7 @@ jobs:
             export PATH="$HOME/.local/bin:$HOME/.local/share/pnpm:$HOME/.npm-global/bin:$PATH"
 
             if ! command -v pnpm &> /dev/null; then
-              npm install -g pnpm
+              npm install -g pnpm@9
             fi
             if ! command -v pm2 &> /dev/null; then
               npm install -g pm2
@@ -62,17 +65,21 @@ jobs:
             git reset --hard origin/production
 
             echo "=== [3/6] Setting up environment variables ==="
-            mkdir -p apps/180-social-studio-backend
-            if [ ! -f "apps/180-social-studio-backend/.env" ]; then
+            mkdir -p apps/backend
+            if [ ! -f "apps/backend/.env" ]; then
               echo "Creating initial .env template..."
-              printf "PORT=4005\nSOCIAL_STUDIO_PORT=4005\nNODE_ENV=production\nAPI_BASE_URL=https://api.180workspace.com\nSOCIAL_OAUTH_CALLBACK_BASE_URL=https://api.180workspace.com\nCLIENT_URL=https://api.180workspace.com,https://180workspace.com,https://social.180workspace.com,http://localhost:3000,http://localhost:3002\nJWT_SECRET=180-social-studio-production-jwt-secret-key-2026\nSTORAGE_PROVIDER=local\nAWS_REGION=us-east-1\n" > apps/180-social-studio-backend/.env
+              printf "PORT=4005\nSOCIAL_STUDIO_PORT=4005\nNODE_ENV=production\nAPI_BASE_URL=https://api.180workspace.com\nSOCIAL_OAUTH_CALLBACK_BASE_URL=https://api.180workspace.com\nCLIENT_URL=https://api.180workspace.com,https://180workspace.com,https://social.180workspace.com,http://localhost:3000,http://localhost:3002\nSTORAGE_PROVIDER=r2\nAWS_REGION=us-east-1\n" > apps/backend/.env
             else
               echo "Existing .env found on server, preserving production configuration."
             fi
 
-            echo "=== [4/6] Installing dependencies and generating client ==="
-            pnpm install
+            echo "=== [4/6] Installing dependencies, generating Prisma client, & syncing schema ==="
+            pnpm install --frozen-lockfile || pnpm install
             pnpm db:generate
+            if grep -q '^DATABASE_URL=' apps/backend/.env 2>/dev/null; then
+              DB_URL=$(grep '^DATABASE_URL=' apps/backend/.env | head -n 1 | cut -d= -f2- | sed 's/^"//; s/"$//')
+              DATABASE_URL="$DB_URL" DIRECT_URL="$DB_URL" pnpm --filter @workspace/db-social-studio exec prisma db push --accept-data-loss || true
+            fi
             # The backend runs from source (tsx) but loads @workspace/video-contracts from its compiled dist/
             # (git-ignored): build it on every deploy, or the server runs new code against old contracts.
             pnpm --filter @workspace/video-contracts build
@@ -89,11 +96,9 @@ jobs:
               bash services/diarize-worker/setup.sh || true
             fi
 
-            # Forced-alignment worker for caption timing (needs ffmpeg; public Apache-2.0 models, no token). Installed only
-            # once it is switched on (ALIGN_WORKER_URL in the backend .env): it preloads a ~1 GB model, and pm2 starts it
-            # as soon as its venv exists.
+            # Forced-alignment worker for caption timing (needs ffmpeg; public Apache-2.0 models, no token).
             if [ -d "services/align-worker" ] && [ ! -f "services/align-worker/.venv/bin/uvicorn" ] && command -v ffmpeg >/dev/null \
-               && grep -q '^ALIGN_WORKER_URL=' apps/180-social-studio-backend/.env 2>/dev/null; then
+               && grep -q '^ALIGN_WORKER_URL=' apps/backend/.env 2>/dev/null; then
               echo "Setting up align-worker Python environment..."
               bash services/align-worker/setup.sh || true
             fi
@@ -102,14 +107,15 @@ jobs:
             if [ -f "services/trend-worker/.venv/bin/uvicorn" ]; then
               pm2 startOrReload ecosystem.config.cjs || pm2 start ecosystem.config.cjs
             else
-              pm2 reload 180socialstudio-backend || pm2 start ecosystem.config.cjs --only 180socialstudio-backend
+              pm2 startOrReload ecosystem.config.cjs --only 180socialstudio-backend || pm2 start ecosystem.config.cjs --only 180socialstudio-backend
             fi
             pm2 save
 
             echo "=== [6/6] Verifying Backend Health ==="
             sleep 4
-            curl -f http://127.0.0.1:4005/health || curl -f http://127.0.0.1:4005/api/v1/health || true
-            echo "Backend successfully deployed to EC2 (18.207.84.197:4005)!"
+            curl -fsS http://127.0.0.1:4005/health
+            echo ""
+            echo "Backend successfully deployed to EC2 ($HOST)!"
           EOF
 
   build-android:
@@ -181,13 +187,13 @@ jobs:
       - name: Build Android Release APK
         working-directory: apps/frontend
         run: |
-          flutter build apk --release --dart-define=API_BASE_URL="https://api.180workspace.com"
+          flutter build apk --release --dart-define=API_BASE_URL="https://api.180workspace.com" --dart-define=180_CLIENT_ID="180_client_e87f2d5fcf3a20b6613ca1f0b10bb3de"
           cp build/app/outputs/flutter-apk/app-release.apk ../../180-social-studio-release.apk
 
       - name: Build Android Release App Bundle (AAB)
         working-directory: apps/frontend
         run: |
-          flutter build appbundle --release --dart-define=API_BASE_URL="https://api.180workspace.com"
+          flutter build appbundle --release --dart-define=API_BASE_URL="https://api.180workspace.com" --dart-define=180_CLIENT_ID="180_client_e87f2d5fcf3a20b6613ca1f0b10bb3de"
           cp build/app/outputs/bundle/release/app-release.aab ../../180-social-studio-release.aab
 
       - name: Upload Release APK
