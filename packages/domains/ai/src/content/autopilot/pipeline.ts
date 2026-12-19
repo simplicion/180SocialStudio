@@ -26,6 +26,10 @@ import { runHookLabAgent } from './agents/hook-lab.agent';
 import { runPlatformCraftAgent } from './agents/platform-craft.agent';
 import { attachCraftReport, runVoiceGuard } from './agents/voice-guard.agent';
 import { runNeuromarketingResearchAgent, NeuromarketingOutcome } from './agents/neuromarketing-research.agent';
+import { runTeleprompterPolishAgent } from './agents/teleprompter-polish.agent';
+import { runVisualAssemblyAgent } from './agents/visual-assembly.agent';
+import { runSkillCriticAgent } from './agents/skill-critic.agent';
+import { skillRegistry } from '../../skills/skill-registry';
 import type { TrendResearchReport } from '../../research/types';
 import {
     attachTrendSources, exemplarBlock, minTrendSlots, pieceTrend, reportToDigest, researchTopicFromInput, slotEvidenceBlock,
@@ -141,8 +145,17 @@ async function runStrategist(input: AutopilotRunInput, research: ResearchOutcome
     const expectedSlots = plan ? plan.length : days;
     const maxTokens = Math.min(TOKEN_CAPS.strategistMax, TOKEN_CAPS.strategistBase + expectedSlots * TOKEN_CAPS.strategistPerSlot);
 
+    const skillDirectives = skillRegistry.buildSkillDirectives({
+        format: 'general',
+        platform: platforms[0],
+        goal: input.goals.join(' '),
+        maxSkills: 5,
+    });
+
     const prompt = [
         brandHeader(brand),
+        '',
+        skillDirectives.promptBlock,
         '',
         `PLAN: ${days} days starting ${input.startDate} (day 1). Platforms: ${platforms.join(', ')}.`,
         `Goals: ${input.goals.length ? input.goals.join('; ') : 'grow an engaged audience that converts'}.`,
@@ -354,6 +367,14 @@ async function runHookScriptBatch(slots: WorkingSlot[], input: AutopilotRunInput
             system: 'You are a short-form video scriptwriter and hook specialist. You write words people actually say on camera.',
             prompt: [
                 brandHeader(input.brand),
+                '',
+                skillRegistry.buildSkillDirectives({
+                    format: chunk[0]?.format === 'carousel' ? 'carousel' : 'reel',
+                    platform: chunk[0]?.platforms?.[0],
+                    goal: input.goals.join(' '),
+                    mood: chunk[0]?.mood,
+                    maxSkills: 6,
+                }).promptBlock,
                 '',
                 strategySummary(strategy),
                 '',
@@ -576,7 +597,9 @@ function groupByWeek<T extends { weekNumber: number }>(items: T[]): T[][] {
 }
 
 export function validateRunInput(input: AutopilotRunInput) {
-    if (![7, 14, 30].includes(input.days)) throw new AutopilotError('INVALID_INPUT', 'days must be 7, 14 or 30');
+    if (!Number.isFinite(input.days) || input.days < 1 || input.days > 90) {
+        throw new AutopilotError('INVALID_INPUT', 'days must be between 1 and 90 (e.g. 7, 14, 30, 60, 90)');
+    }
     const rawDate = String(input.startDate || '').trim();
     const dateMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
     if (dateMatch) {
@@ -665,18 +688,28 @@ export async function runAutopilotPipeline(input: AutopilotRunInput, deps: Pipel
     const craft = await runPlatformCraftAgent({ llm: deps.llm, brand: input.brand, pieces, meter, log: deps.log });
     emit('ToolCompleted', { tool: 'platform_craft', ...craft });
 
-    // 7. Voice Guard (deterministic): strip machine fingerprints before the brand review
+    // 7. Voice Guard + Teleprompter Polish + Visual Assembly (deterministic skill agents)
     const voice = runVoiceGuard(pieces);
-    emit('ToolCompleted', { tool: 'voice_guard', ...voice });
+    const teleprompter = runTeleprompterPolishAgent(pieces);
+    const visuals = runVisualAssemblyAgent(pieces, input.brand);
+    emit('ToolCompleted', { tool: 'voice_guard', ...voice, ...teleprompter, ...visuals });
 
-    // 8. Critic
-    await progress('critic', 84, 'Quality-control agent: brand words, claims, duplicates and SOP checks');
+    // 8. Critic & Skill Compliance Audit
+    await progress('critic', 84, 'Quality-control agent: brand words, claims, duplicates and skill checks');
     emit('CriticStarted', { pieces: pieces.length });
     await runCriticWeeks(pieceWeeks, input, deps, meter, concurrency);
-    const criticSkipped = pieces.filter((p) => p.critic.skipped).length;
     enforceBrandRules(pieces, input.brand);
     attachCraftReport(pieces);
-    emit('CriticCompleted', { pieces: pieces.length, needsReview: pieces.filter((p) => p.status === 'needs_review').length, fixed: pieces.filter((p) => p.critic.verdict === 'fixed').length, notReviewed: criticSkipped });
+    const skillAudit = runSkillCriticAgent(pieces, input);
+    const criticSkipped = pieces.filter((p) => p.critic.skipped).length;
+    emit('CriticCompleted', {
+        pieces: pieces.length,
+        needsReview: pieces.filter((p) => p.status === 'needs_review').length,
+        fixed: pieces.filter((p) => p.critic.verdict === 'fixed').length,
+        notReviewed: criticSkipped,
+        skillsApplied: skillAudit.skillsApplied,
+        skillFlags: skillAudit.flags.length,
+    });
 
     const usage = meter.totals();
     deps.log?.('autopilot_usage', { provider: deps.llm.provider, ...usage });
@@ -730,9 +763,12 @@ export async function regenerateAutopilotPiece(params: {
     await runCopyBatch([next], input, deps, meter, text);
     await runPlatformCraftAgent({ llm: deps.llm, brand: input.brand, pieces: [next], meter, log: deps.log });
     runVoiceGuard([next]);
+    runTeleprompterPolishAgent([next]);
+    runVisualAssemblyAgent([next], input.brand);
     await runCriticWeeks([[next]], input, deps, meter, 1);
     enforceBrandRules([next], input.brand);
     attachCraftReport([next]);
+    runSkillCriticAgent([next], input);
     return { piece: next, usage: meter.totals() };
 }
 
@@ -819,8 +855,11 @@ export async function runSinglePiecePipeline(req: SinglePieceRequest, deps: Pipe
     await runCopyBatch([piece], input, deps, meter);
     await runPlatformCraftAgent({ llm: deps.llm, brand: req.brand, pieces: [piece], meter, log: deps.log });
     runVoiceGuard([piece]);
+    runTeleprompterPolishAgent([piece]);
+    runVisualAssemblyAgent([piece], req.brand);
     await runCriticWeeks([[piece]], input, deps, meter, 1);
     enforceBrandRules([piece], req.brand);
     attachCraftReport([piece]);
+    runSkillCriticAgent([piece], input);
     return { piece, strategy, usage: meter.totals() };
 }

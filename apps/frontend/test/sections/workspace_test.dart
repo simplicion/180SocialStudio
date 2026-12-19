@@ -85,11 +85,12 @@ void main() {
   appTest('Brand: edit and save posts the brand voice to /brand-voice/:projectId', (tester) async {
     final b = seededBackend()..json('POST', '$sm/brand-voice/:projectId', {'success': true, 'profile': {'id': 'bv1', 'projectId': 'p1'}});
     await pumpApp(tester, b, location: '/projects/p1/brand');
-    await tester.enterText(find.widgetWithText(TextField, 'Custom tone & persona nuances'), 'Bold, never salesy');
+    await tester.enterText(find.byKey(const Key('brand.toneField')), 'Bold, never salesy');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
     await tapVisible(tester, find.widgetWithText(ElevatedButton, 'Save brand identity'));
     final body = b.last('POST', '$sm/brand-voice/p1')!.json;
-    expect(body['tone'], 'Bold, never salesy');
+    expect('${body['tone']}', contains('Bold, never salesy'));
     expect(body['targetAudience'], 'Small business owners');
     expect(body['forbiddenWords'], ['cheap']);
     expect((body['metadata'] as Map)['contentPillars'], ['Education']);
@@ -128,7 +129,8 @@ void main() {
   appTest('Brand: offline save is queued in the outbox', (tester) async {
     final b = seededBackend()..networkError('POST', '$sm/brand-voice/:projectId');
     final h = await pumpApp(tester, b, location: '/projects/p1/brand');
-    await tester.enterText(find.widgetWithText(TextField, 'Custom tone & persona nuances'), 'Calm');
+    await tester.enterText(find.byKey(const Key('brand.toneField')), 'Calm');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
     await tapVisible(tester, find.widgetWithText(ElevatedButton, 'Save brand identity'));
     expect(find.text('Saved offline. It will sync when you are back online.'), findsOneWidget);

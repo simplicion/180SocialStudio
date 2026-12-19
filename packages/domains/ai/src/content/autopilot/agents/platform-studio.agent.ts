@@ -17,6 +17,7 @@ import { CraftPlatform, PLATFORM_CRAFT } from '../../craft/platform-specs';
 import { AiDetectionReport, TextHumanizer } from '../../craft/text-humanizer';
 import { runJsonAgent } from '../json-agent';
 import { AutopilotError, AutopilotLLM, UsageMeter } from '../llm';
+import { skillRegistry } from '../../../skills/skill-registry';
 
 export const DRAFT_FORMATS = ['video', 'carousel', 'text'] as const;
 export type DraftFormat = (typeof DRAFT_FORMATS)[number];
@@ -87,6 +88,12 @@ export async function runPlatformDraftAgent(params: {
         system: `You are a ${spec.label} content specialist who writes like the creator talks. You write platform-native posts that earn reach, and you never invent facts.`,
         prompt: [
             params.brandContext || '(no brand profile yet: write in a plain, direct voice)',
+            '',
+            skillRegistry.buildSkillDirectives({
+                platform: params.platform,
+                format: format === 'video' ? 'reel' : format,
+                compact: true,
+            }).promptBlock,
             '',
             `${spec.label} rules:`,
             ...spec.playbook.map((r) => `- ${r}`),

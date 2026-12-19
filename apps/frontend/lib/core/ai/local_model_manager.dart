@@ -194,9 +194,13 @@ class LocalModelManager extends ChangeNotifier {
         spec,
         cancelToken: token,
         onProgress: (p) {
-          _setState(_state.copyWith(
-            downloadPercent: p.clamp(0, 100),
-          ));
+          final clamped = p.clamp(0, 100);
+          if (clamped != _state.downloadPercent ||
+              _state.installState != LocalModelInstallState.downloading) {
+            _setState(_state.copyWith(
+              downloadPercent: clamped,
+            ));
+          }
         },
       );
       await _store.write(_selectedTierKey, tier.name);

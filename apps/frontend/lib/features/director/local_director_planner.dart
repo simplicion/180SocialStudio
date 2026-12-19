@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../core/ai/agent_skill_packs.g.dart';
 import '../../core/ai/ai_inference_router.dart';
 import '../../core/native_engine/edit_ir.dart';
 import '../../core/network/audio_transcription_service.dart';
@@ -75,8 +76,13 @@ class LocalDirectorPlanner {
         .map((t) => '${t.role}: ${t.content}')
         .join('\n');
 
+    final skillBlock = AgentSkillPacks.buildPromptBlock(
+      format: 'director',
+      maxSkills: 4,
+    );
     final systemPrompt = '''
 You are the 180 Social Studio AI Video Director running on-device.
+$skillBlock
 Plan clean, creator-ready video edits using ONLY the allowed operations below:
 ${scopedOps.join(', ')}
 

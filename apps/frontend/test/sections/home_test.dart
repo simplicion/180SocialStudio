@@ -19,12 +19,14 @@ void main() {
     gate.complete();
     await settle(tester);
     expect(find.byType(UniversalSkeleton), findsNothing);
-    expect(find.text('Q3 launch campaign'), findsOneWidget);
-    expect(find.text('Scheduled this week'), findsOneWidget);
+    expect(find.text('Acme Launch'), findsOneWidget);
     expect(find.text('Scheduled & Runway'), findsOneWidget);
-    expect(find.textContaining('days left'), findsOneWidget);
+    expect(find.textContaining('This week:'), findsOneWidget);
+    expect(find.text('Overview'), findsNothing);
+    expect(find.text('In progress'), findsNothing);
+    expect(find.textContaining('days left'), findsNothing);
     expect(find.text('Created (30-Day)'), findsNothing);
-    expect(find.text('2'), findsWidgets); // postsScheduledThisWeek from the dashboard payload
+    expect(find.textContaining('This week: 2'), findsOneWidget); // postsScheduledThisWeek from the dashboard payload
     expect(b.last('GET', '$sm/projects/p1/dashboard'), isNotNull);
   });
 
@@ -53,7 +55,7 @@ void main() {
     b.json('GET', '$sm/projects', {'success': true, 'projects': [projectJson()]});
     await tester.tap(find.text('Try again'));
     await settle(tester);
-    expect(find.text('Q3 launch campaign'), findsOneWidget);
+    expect(find.text('Acme Launch'), findsOneWidget);
   });
 
   appTest('Home: dashboard section error is contained and retryable', (tester) async {

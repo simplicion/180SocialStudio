@@ -16,20 +16,32 @@ import 'universal_skeleton.dart';
 export 'bottom_sheet.dart';
 
 String errorText(Object error) {
+  String raw;
   if (error is ApiException) {
     final issues = error.issues;
-    return issues.isEmpty ? error.message : '${error.message}\n• ${issues.join('\n• ')}';
+    raw = issues.isEmpty ? error.message : '${error.message}\n• ${issues.join('\n• ')}';
+  } else if (error is DioException) {
+    raw = errorText(ApiException.fromDio(error));
+  } else if (error is MediaEngineException) {
+    raw = error.message;
+  } else if (error is String) {
+    raw = error;
+  } else {
+    raw = error.toString().replaceFirst('Exception: ', '');
   }
-  if (error is DioException) {
-    return errorText(ApiException.fromDio(error));
-  }
-  if (error is MediaEngineException) return error.message;
-  if (error is String) return error;
-  final str = error.toString().replaceFirst('Exception: ', '');
-  if (str.contains('Broken pipe') || str.contains('errno = 32')) {
+  if (raw.contains('Broken pipe') || raw.contains('errno = 32')) {
     return 'Connection was lost during transfer (Broken pipe). Please check your internet connection and try again.';
   }
-  return str;
+  // Never expose raw API keys or internal provider console URLs to creators.
+  final scrubbed = raw
+      .replaceAll(RegExp(r'sk-[a-zA-Z0-9_*-]{8,}'), '[redacted-key]')
+      .replaceAll(RegExp(r'AIza[a-zA-Z0-9_*-]{8,}'), '[redacted-key]')
+      .replaceAll(RegExp(r'Bearer\s+[^\s,;]+', caseSensitive: false), 'Bearer [redacted]')
+      .replaceAll(RegExp(r'https?://platform\.openai\.com/\S*'), 'AI provider settings');
+  if (RegExp(r'auth\s*401|incorrect api key|invalid[_ ]api[_ ]key|ai_not_configured', caseSensitive: false).hasMatch(scrubbed)) {
+    return 'Cloud AI key is missing or expired. Connect your own API key or download Local Gemma 4 in Settings to continue.';
+  }
+  return scrubbed;
 }
 
 void showError(BuildContext context, Object error) {
@@ -156,6 +168,12 @@ class ErrorView extends StatelessWidget {
     final e = error;
     final offline = e is ApiException && e.isNetwork;
     final msg = errorText(error).toLowerCase();
+    final isAiConfigError = msg.contains('cloud ai key') ||
+        msg.contains('ai provider') ||
+        msg.contains('local gemma') ||
+        msg.contains('api key') ||
+        msg.contains('ai_not_configured') ||
+        msg.contains('authentication failed');
     final isRouteNotFound = e is ApiException &&
         e.kind == ApiErrorKind.notFound &&
         (msg.contains('route') || msg.contains('cannot get') || msg.contains('cannot post'));
@@ -164,22 +182,26 @@ class ErrorView extends StatelessWidget {
     final notAvailable = isRouteNotFound || (isNotFound && !isWorkspaceNotFound);
     final icon = offline
         ? Icons.cloud_off_rounded
-        : notAvailable
-            ? Icons.construction_rounded
-            : Icons.error_outline_rounded;
+        : isAiConfigError
+            ? Icons.hub_outlined
+            : notAvailable
+                ? Icons.construction_rounded
+                : Icons.error_outline_rounded;
     final content = Column(mainAxisSize: MainAxisSize.min, children: [
-      Icon(icon, color: offline || notAvailable ? AppTheme.warning : AppTheme.error, size: compact ? 28 : 40),
+      Icon(icon, color: offline || notAvailable || isAiConfigError ? AppTheme.warning : AppTheme.error, size: compact ? 28 : 40),
       SizedBox(height: 12),
       Text(
         offline
             ? 'You are offline'
-            : isWorkspaceNotFound
-                ? 'Workspace not found'
-                : isRouteNotFound
-                    ? 'Not available on the server yet'
-                    : isNotFound
+            : isAiConfigError
+                ? 'Connect AI to continue'
+                : isWorkspaceNotFound
+                    ? 'Workspace not found'
+                    : isRouteNotFound
                         ? 'Not available on the server yet'
-                        : 'Something went wrong',
+                        : isNotFound
+                            ? 'Not available on the server yet'
+                            : 'Something went wrong',
         style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 16),
         textAlign: TextAlign.center,
       ),
@@ -190,6 +212,12 @@ class ErrorView extends StatelessWidget {
       Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
         if (onRetry != null)
           OutlinedButton.icon(onPressed: onRetry, icon: Icon(Icons.refresh_rounded), label: Text('Try again')),
+        if (isAiConfigError && GoRouter.maybeOf(context) != null)
+          FilledButton.icon(
+            onPressed: () => context.push('/settings'),
+            icon: Icon(Icons.tune_rounded, size: 18),
+            label: Text('Open AI Settings'),
+          ),
         if (!compact && _canGoHome(context))
           TextButton.icon(onPressed: () => context.go('/home'), icon: Icon(Icons.home_rounded), label: Text('Go to Home')),
       ]),

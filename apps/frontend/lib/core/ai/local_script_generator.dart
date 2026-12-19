@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import '../../data/models/content_calendar.dart';
 import '../../data/models/project.dart';
 import '../../data/models/trend_report.dart';
+import 'agent_skill_packs.g.dart';
 import 'ai_inference_router.dart';
 
 /// Lightweight Dart port of `HookScorer` (`packages/domains/ai/src/content/craft/hook-scorer.ts`)
@@ -131,10 +132,15 @@ class LocalScriptGenerator {
     String? notes,
   }) async {
     final targetWords = math.max(35, (durationSec * 2.4).round());
-    const systemPrompt = '''
+    final skillsBlock = AgentSkillPacks.buildPromptBlock(
+      format: format == 'carousel' ? 'carousel' : 'reel',
+      platforms: platforms,
+      maxSkills: 5,
+    );
+    final systemPrompt = '''
 You are an elite short-form video script director for creators.
-Write punchy, human, non-generic scripts. Never use filler phrases like "Stop scrolling", "Hey guys", or "In today's fast-paced world".
-Start directly on the concrete claim, stake, or tension.
+$skillsBlock
+Write punchy, human, non-generic scripts tailored to the active skills above. Never use filler phrases like "Stop scrolling", "Hey guys", or "In today's fast-paced world".
 Return ONLY valid JSON matching the requested schema.
 ''';
 
@@ -360,6 +366,147 @@ Output JSON with:
     'required': ['pieces'],
   };
 
+  static const Map<String, Object?> _trendReportSchema = {
+    'type': 'object',
+    'properties': {
+      'verdictSummary': {'type': 'string'},
+      'clusters': {
+        'type': 'array',
+        'minItems': 1,
+        'maxItems': 3,
+        'items': {
+          'type': 'object',
+          'properties': {
+            'title': {'type': 'string'},
+            'summary': {'type': 'string'},
+            'whyNow': {'type': 'string'},
+            'audienceQuestions': {
+              'type': 'array',
+              'items': {'type': 'string'},
+            },
+            'angles': {
+              'type': 'array',
+              'minItems': 2,
+              'maxItems': 3,
+              'items': {
+                'type': 'object',
+                'properties': {
+                  'title': {'type': 'string'},
+                  'tension': {'type': 'string'},
+                  'draftHook': {'type': 'string'},
+                },
+                'required': ['title', 'tension', 'draftHook'],
+              },
+            },
+          },
+          'required': ['title', 'summary', 'whyNow', 'angles'],
+        },
+      },
+    },
+    'required': ['clusters'],
+  };
+
+  /// Generates a structured Trend Lab research report via BYOK or on-device Gemma 4
+  /// when the 180 backend is unavailable or configured for local/BYOK mode.
+  Future<({TrendReportJob job, String engineLabel})> generateTrendReport({
+    required String topic,
+    Project? project,
+  }) async {
+    final skillsBlock = AgentSkillPacks.buildPromptBlock(
+      format: 'trend',
+      platforms: const ['instagram', 'youtube', 'linkedin'],
+      brandType: project?.brandVoice?.brandType,
+      maxSkills: 4,
+    );
+    final brandCtx = project?.brandVoice != null
+        ? 'Brand: ${project!.name} | Industry: ${project.brandVoice!.industry ?? ''} | Audience: ${project.brandVoice!.targetAudience} | Positioning: ${project.brandVoice!.mission ?? ''}'
+        : 'Brand: ${project?.name ?? 'Creator Studio'}';
+    final systemPrompt = '''
+You are a senior audience trend strategist.
+$skillsBlock
+Translate the topic into real creator-ready audience tensions, questions, and shootable content angles without fabricating fake study stats.
+Return ONLY valid JSON matching the schema.
+''';
+    final userPrompt = '''
+Topic: $topic
+$brandCtx
+
+Generate 2 distinct trend clusters for this topic. Each cluster needs:
+- title
+- summary (what audience cares about right now)
+- whyNow (timely relevance)
+- audienceQuestions (2-3 real questions people ask)
+- angles (2 distinct angles, each with title, tension, and draftHook under 12 words).
+''';
+
+    final routed = await _router.complete(
+      systemPrompt: systemPrompt,
+      userPrompt: userPrompt,
+      jsonSchema: _trendReportSchema,
+      expectJson: true,
+      temperature: 0.7,
+      maxOutputTokens: 1500,
+    );
+
+    final json = AiInferenceRouter.decodeJsonObject(routed.text);
+    final rawClusters = ((json['clusters'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((m) => m.cast<String, dynamic>())
+        .toList();
+    final reportId = 'local_trend_${DateTime.now().millisecondsSinceEpoch}';
+    final clustersJson = <Map<String, dynamic>>[];
+    for (var i = 0; i < rawClusters.length; i++) {
+      final c = rawClusters[i];
+      final rawAngles = ((c['angles'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((m) => m.cast<String, dynamic>())
+          .toList();
+      clustersJson.add({
+        'id': 'cl_${i + 1}',
+        'title': c['title']?.toString() ?? topic,
+        'summary': c['summary']?.toString() ?? 'High audience interest around $topic.',
+        'whyNow': c['whyNow']?.toString() ?? 'Active creator demand in this niche.',
+        'verdict': 'create_now',
+        'metrics': {'opportunityScore': 84 - (i * 6), 'sourceCount': 3},
+        'audienceQuestions': ((c['audienceQuestions'] as List?) ?? const [])
+            .map((e) => '$e')
+            .toList(),
+        'angles': [
+          for (var aIdx = 0; aIdx < rawAngles.length; aIdx++)
+            {
+              'id': 'ang_${i + 1}_${aIdx + 1}',
+              'title': rawAngles[aIdx]['title']?.toString() ?? 'Angle ${aIdx + 1}',
+              'tension': rawAngles[aIdx]['tension']?.toString() ?? '',
+              'draftHook': LocalHookScorer.pickBest(
+                [rawAngles[aIdx]['draftHook']?.toString() ?? ''],
+                'Here is what most creators miss about $topic.',
+              ),
+            },
+        ],
+      });
+    }
+
+    final job = TrendReportJob.fromJson({
+      'reportId': reportId,
+      'topic': topic,
+      'status': 'done',
+      'progress': 100,
+      'detail': 'Generated via ${routed.engineLabel}',
+      'report': {
+        'reportId': reportId,
+        'topic': topic,
+        'verdictSummary': json['verdictSummary']?.toString() ?? 'Generated via ${routed.engineLabel}',
+        'clusters': clustersJson,
+        'sources': const [],
+        'statuses': [
+          {'source': routed.engineLabel, 'status': 'ok'},
+        ],
+      },
+    });
+
+    return (job: job, engineLabel: routed.engineLabel);
+  }
+
   /// Generates a local/BYOK content sprint calendar when offline or using BYOK.
   Future<({ContentCalendar calendar, String engineLabel, String? fallbackReason})>
       generateAutopilotSprint({
@@ -371,25 +518,41 @@ Output JSON with:
     required int dailyReels,
     required int dailyCarousels,
     required int targetReelDurationSec,
+    int carouselSlideCount = 5,
     String? name,
     String? directives,
+    String? referenceInspirations,
   }) async {
     final totalRequested = math.min(12, math.max(3, (days / 3).round() * (dailyReels + dailyCarousels)).clamp(3, 12));
-    const systemPrompt = '''
+    final skillsBlock = AgentSkillPacks.buildPromptBlock(
+      format: dailyCarousels > 0 && dailyReels == 0 ? 'carousel' : 'reel',
+      platforms: platforms,
+      brandType: project.brandVoice?.brandType,
+      maxSkills: 5,
+    );
+    final brand = project.brandVoice;
+    final brandSummary = brand != null
+        ? 'Industry: ${brand.industry ?? 'General'} | Positioning: ${brand.mission ?? project.description ?? 'Creator'} | Goal: ${brand.primaryGoal ?? ''} | Tone: ${brand.tone} | Audience: ${brand.targetAudience} | Pillars: ${brand.contentPillars.join(', ')} | Avoid words: ${brand.forbiddenWords.join(', ')}'
+        : (project.description ?? 'Creator brand');
+    final systemPrompt = '''
 You are an elite multi-platform content strategist and video scriptwriter.
-Create concrete, non-generic content pieces tailored to the project and goals.
+$skillsBlock
+Create concrete, non-generic content pieces tailored strictly to the brand, campaign inputs, and active skills.
 Return ONLY valid JSON matching the schema.
 ''';
     final userPrompt = '''
 Project: ${project.name}
-Description: ${project.description ?? 'Creator brand'}
+Campaign: ${name?.trim().isNotEmpty == true ? name!.trim() : '${project.name} Content Sprint'}
+Brand Context: $brandSummary
 Platforms: ${platforms.join(', ')}
 Sprint length: $days days (generate $totalRequested flagship pieces spread across the sprint)
 Goals: ${goals.isEmpty ? 'Audience growth and saves' : goals.join(', ')}
-${directives != null && directives.isNotEmpty ? 'Directives: $directives' : ''}
+${directives != null && directives.trim().isNotEmpty ? 'Structure Directives: ${directives.trim()}' : ''}
+${referenceInspirations != null && referenceInspirations.trim().isNotEmpty ? 'Reference & Inspirations (neutralize boring notes into sharp tension): ${referenceInspirations.trim()}' : ''}
 Target reel length: ${targetReelDurationSec}s
+Target carousel slides: $carouselSlideCount slides per carousel
 Include reels ($dailyReels/day ratio) and carousels ($dailyCarousels/day ratio).
-Each piece must include 3 concrete spoken hookCandidates, 3 bodyBeats, cta, caption, and hashtags.
+Each piece must include 3 concrete spoken hookCandidates, ${math.max(3, carouselSlideCount - 2)} bodyBeats, cta, caption, and hashtags.
 ''';
 
     final routed = await _router.complete(

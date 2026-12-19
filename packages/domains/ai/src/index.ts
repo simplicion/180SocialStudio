@@ -42,6 +42,7 @@ export * from './builders';
 export * from './content/ai-content-calendar.service';
 export * from './content/autopilot';
 export * from './content/craft';
+export * from './skills/skill-registry';
 
 // Analytics & Automation & CRM
 export * from './analytics/ai-business-insights.service';

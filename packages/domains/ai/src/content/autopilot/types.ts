@@ -15,7 +15,7 @@ export interface AutopilotBrandContext {
 }
 
 export interface AutopilotRunInput {
-    days: 7 | 14 | 30;
+    days: number;
     /** YYYY-MM-DD, interpreted in `timezone`. */
     startDate: string;
     timezone: string;

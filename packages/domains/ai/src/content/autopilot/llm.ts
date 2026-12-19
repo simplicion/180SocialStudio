@@ -96,6 +96,26 @@ export function resolveAutopilotModels(provider: string, env: NodeJS.ProcessEnv 
 
 export const estimateTokens = (text: string) => Math.ceil((text || '').length / 4);
 
+export function sanitizeProviderErrorMessage(err: any, provider = 'ai'): string {
+    const raw = String(err?.message || err || 'Request failed');
+    const redacted = raw
+        .replace(/sk-[a-zA-Z0-9*._-]+/g, '[redacted-key]')
+        .replace(/AIza[a-zA-Z0-9*._-]+/g, '[redacted-key]')
+        .replace(/x-api-key[:=]\s*[^\s,;]+/gi, 'x-api-key=[redacted]')
+        .replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
+        .replace(/https?:\/\/platform\.openai\.com\/account\/api-keys/gi, 'provider console');
+    if (/\b401\b|incorrect api key|invalid[_ ]api[_ ]key|authentication/i.test(raw)) {
+        return `AI provider (${provider}) authentication failed. Please check or reconnect your AI API key in Settings.`;
+    }
+    if (/\b402\b|insufficient_quota|exceeded your current quota|billing/i.test(raw)) {
+        return `AI provider (${provider}) quota exhausted or billing inactive.`;
+    }
+    if (/\b429\b|rate[_ ]limit/i.test(raw)) {
+        return `AI provider (${provider}) rate limit reached. Please retry or use Local Gemma 4.`;
+    }
+    return `AI provider (${provider}) request failed: ${redacted.slice(0, 220)}`;
+}
+
 /** Wraps an existing platform AIClient in the autopilot interface. */
 export function wrapAiClient(client: AIClient, models: AutopilotModelConfig): AutopilotLLM {
     return {
@@ -112,7 +132,7 @@ export function wrapAiClient(client: AIClient, models: AutopilotModelConfig): Au
                     ...(client.provider === 'claude' ? {} : { temperature: 0.6 }),
                 });
             } catch (err: any) {
-                throw new AutopilotError('AI_PROVIDER_ERROR', `AI provider (${client.provider}) request failed: ${err?.message || err}`);
+                throw new AutopilotError('AI_PROVIDER_ERROR', sanitizeProviderErrorMessage(err, client.provider));
             }
             return {
                 text: text || '',

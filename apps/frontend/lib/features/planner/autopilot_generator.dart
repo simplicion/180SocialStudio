@@ -118,7 +118,7 @@ class _AutopilotGeneratorState extends ConsumerState<AutopilotGenerator> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Enter the number of days for this calendar sprint (1–365):',
+              'Enter the number of days for this calendar sprint (1–90):',
               style: TextStyle(fontSize: 13),
             ),
             const SizedBox(height: 12),
@@ -126,7 +126,7 @@ class _AutopilotGeneratorState extends ConsumerState<AutopilotGenerator> {
               controller: ctl,
               keyboardType: TextInputType.number,
               autofocus: true,
-              decoration: fieldDecoration('Duration (Days)', hint: 'e.g. 21, 45, 120'),
+              decoration: fieldDecoration('Duration (Days)', hint: 'e.g. 21, 45, 75'),
             ),
           ],
         ),
@@ -135,10 +135,10 @@ class _AutopilotGeneratorState extends ConsumerState<AutopilotGenerator> {
           FilledButton(
             onPressed: () {
               final val = int.tryParse(ctl.text.trim());
-              if (val != null && val >= 1 && val <= 365) {
+              if (val != null && val >= 1 && val <= 90) {
                 Navigator.pop(ctx, val);
               } else {
-                showError(ctx, 'Please enter a valid number of days between 1 and 365.');
+                showError(ctx, 'Please enter a valid number of days between 1 and 90.');
               }
             },
             child: const Text('Set Duration'),
@@ -146,8 +146,54 @@ class _AutopilotGeneratorState extends ConsumerState<AutopilotGenerator> {
         ],
       ),
     );
+    ctl.dispose();
     if (result != null && mounted) {
       setState(() => _days = result);
+    }
+  }
+
+  Future<void> _pickCustomCarouselSlides() async {
+    final ctl = TextEditingController(text: '$_carouselSlideCount');
+    final result = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Custom Carousel Slides'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Enter number of slides per carousel (3–12):',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctl,
+              keyboardType: TextInputType.number,
+              autofocus: true,
+              decoration: fieldDecoration('Slide Count', hint: 'e.g. 6, 8, 10'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              final val = int.tryParse(ctl.text.trim());
+              if (val != null && val >= 3 && val <= 12) {
+                Navigator.pop(ctx, val);
+              } else {
+                showError(ctx, 'Please enter between 3 and 12 slides.');
+              }
+            },
+            child: const Text('Set Slides'),
+          ),
+        ],
+      ),
+    );
+    ctl.dispose();
+    if (result != null && mounted) {
+      setState(() => _carouselSlideCount = result);
     }
   }
 
@@ -223,9 +269,13 @@ class _AutopilotGeneratorState extends ConsumerState<AutopilotGenerator> {
           dailyReels: _customReels,
           dailyCarousels: _customCarousels,
           targetReelDurationSec: _targetReelDurationSec,
+          carouselSlideCount: _carouselSlideCount,
           name: _name.text.trim().isNotEmpty ? _name.text.trim() : null,
           directives: _structureDirectives.text.trim().isNotEmpty
               ? _structureDirectives.text.trim()
+              : null,
+          referenceInspirations: _referenceInspirations.text.trim().isNotEmpty
+              ? _referenceInspirations.text.trim()
               : null,
         );
     final prev = ref.read(localCalendarsProvider);
@@ -341,50 +391,34 @@ class _AutopilotGeneratorState extends ConsumerState<AutopilotGenerator> {
                     ),
                   ),
                 ],
-                SectionCard(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Icon(Icons.auto_awesome_rounded, color: AppTheme.accent, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Master SOP Creative Studio',
-                          style: Theme.of(context).textTheme.titleMedium,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ]),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Autonomous 4-agent swarm researches psychological tension, builds strategic reels and carousels, and crafts shoot-ready briefs grounded in brand consciousness.',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ]),
-                ),
                 SectionHeader('Campaign Name'),
                 TextField(
                   controller: _name,
                   decoration: fieldDecoration('Campaign Name', hint: 'e.g. October 2026 AI Growth Campaign'),
                 ),
                 SectionHeader('Length & Date Range'),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
+                DropdownButtonFormField<int>(
+                  key: const Key('planner.durationDropdown'),
+                  initialValue: isCustomDays ? -1 : _days,
+                  isExpanded: true,
+                  dropdownColor: AppTheme.surfaceElevated,
+                  decoration: fieldDecoration('Sprint Length'),
+                  items: [
                     for (final d in _presetDays)
-                      ChoiceChip(
-                        label: Text('$d days'),
-                        selected: _days == d,
-                        onSelected: (_) => setState(() => _days = d),
-                      ),
-                    ChoiceChip(
-                      avatar: isCustomDays ? const Icon(Icons.check, size: 16) : const Icon(Icons.edit_calendar_rounded, size: 16),
-                      label: Text(isCustomDays ? 'Custom ($_days days)' : 'Custom...'),
-                      selected: isCustomDays,
-                      onSelected: (_) => _pickCustomDuration(),
+                      DropdownMenuItem(value: d, child: Text('$d days')),
+                    DropdownMenuItem(
+                      value: -1,
+                      child: Text(isCustomDays ? 'Custom ($_days days)' : 'Custom...'),
                     ),
                   ],
+                  onChanged: (val) {
+                    if (val == null) return;
+                    if (val == -1) {
+                      _pickCustomDuration();
+                    } else {
+                      setState(() => _days = val);
+                    }
+                  },
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
@@ -514,20 +548,38 @@ class _AutopilotGeneratorState extends ConsumerState<AutopilotGenerator> {
                   },
                 ),
                 const SizedBox(height: 14),
-                Text('Target Carousel Slides', style: Theme.of(context).textTheme.labelMedium),
-                const SizedBox(height: 6),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  ChoiceChip(
-                    label: const Text('5 slides (Standard SOP)'),
-                    selected: _carouselSlideCount == 5,
-                    onSelected: (_) => setState(() => _carouselSlideCount = 5),
+                DropdownButtonFormField<int>(
+                  key: const Key('planner.slidesDropdown'),
+                  initialValue: (_carouselSlideCount == 5 || _carouselSlideCount == 7)
+                      ? _carouselSlideCount
+                      : -1,
+                  isExpanded: true,
+                  dropdownColor: AppTheme.surfaceElevated,
+                  decoration: fieldDecoration(
+                    'Target Carousel Slides',
+                    helper: 'Slide structure per generated carousel post',
                   ),
-                  ChoiceChip(
-                    label: const Text('7 slides (Deep Dive)'),
-                    selected: _carouselSlideCount == 7,
-                    onSelected: (_) => setState(() => _carouselSlideCount = 7),
-                  ),
-                ]),
+                  items: [
+                    const DropdownMenuItem(value: 5, child: Text('5 slides (Standard SOP)')),
+                    const DropdownMenuItem(value: 7, child: Text('7 slides (Deep Dive)')),
+                    DropdownMenuItem(
+                      value: -1,
+                      child: Text(
+                        (_carouselSlideCount != 5 && _carouselSlideCount != 7)
+                            ? 'Custom ($_carouselSlideCount slides)'
+                            : 'Custom...',
+                      ),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val == null) return;
+                    if (val == -1) {
+                      _pickCustomCarouselSlides();
+                    } else {
+                      setState(() => _carouselSlideCount = val);
+                    }
+                  },
+                ),
                 SectionHeader('Structure & Weekly Themes (Optional)'),
                 TextField(
                   controller: _structureDirectives,
@@ -547,14 +599,53 @@ class _AutopilotGeneratorState extends ConsumerState<AutopilotGenerator> {
                       helper: 'If left empty, AI generates purely from project brand consciousness.'),
                 ),
                 SectionHeader('Platforms'),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final e in _platformIds.entries)
-                    FilterChip(
-                      label: Text(e.value),
-                      selected: _platforms.contains(e.key),
-                      onSelected: (on) => setState(() => on ? _platforms.add(e.key) : _platforms.remove(e.key)),
-                    ),
-                ]),
+                Row(
+                  key: const Key('planner.platformsRow'),
+                  children: [
+                    for (final entry in _platformIds.entries) ...[
+                      if (entry.key != _platformIds.keys.first) const SizedBox(width: 6),
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => setState(() => _platforms.contains(entry.key)
+                              ? _platforms.remove(entry.key)
+                              : _platforms.add(entry.key)),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                            decoration: BoxDecoration(
+                              color: _platforms.contains(entry.key)
+                                  ? AppTheme.primary.withValues(alpha: 0.16)
+                                  : AppTheme.surfaceElevated,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _platforms.contains(entry.key)
+                                    ? AppTheme.primary
+                                    : AppTheme.border,
+                                width: _platforms.contains(entry.key) ? 1.5 : 1,
+                              ),
+                            ),
+                            child: Text(
+                              entry.value,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: _platforms.contains(entry.key)
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: _platforms.contains(entry.key)
+                                    ? AppTheme.primary
+                                    : AppTheme.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
                 SectionHeader('Campaign Goals'),
                 TextField(
                   controller: _goals,

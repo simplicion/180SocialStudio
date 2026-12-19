@@ -70,7 +70,7 @@ class AppTheme {
       surfaceTintColor: Colors.transparent,
       foregroundColor: Color(0xFF09090B),
       elevation: 0,
-      centerTitle: true,
+      centerTitle: false,
     ),
     dividerTheme: const DividerThemeData(
       color: Color(0xFFE4E4E7),
@@ -141,7 +141,7 @@ class AppTheme {
       surfaceTintColor: Colors.transparent,
       foregroundColor: Color(0xFFFAFAFA),
       elevation: 0,
-      centerTitle: true,
+      centerTitle: false,
     ),
     dividerTheme: const DividerThemeData(
       color: Color(0xFF27272A),

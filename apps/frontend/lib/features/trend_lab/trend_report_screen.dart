@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/ai/ai_provider_registry.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../data/models/trend_report.dart';
 import '../command_center/cc_widgets.dart';
+import '../projects/project_provider.dart';
 import 'create_script_sheet.dart';
 import 'trend_lab_providers.dart';
 
@@ -23,12 +25,41 @@ class TrendReportScreen extends ConsumerStatefulWidget {
 
 class _TrendReportScreenState extends ConsumerState<TrendReportScreen> with JobPoller<TrendReportScreen, TrendReportJob> {
   String? _clusterId;
+  bool _fallbackAttempted = false;
 
   @override
   Duration? get interval => widget.pollInterval;
 
   @override
-  Future<TrendReportJob> fetchJob() => ref.read(socialApiProvider).getTrendReport(widget.projectId, widget.reportId);
+  Future<TrendReportJob> fetchJob() async {
+    final localHit = ref.read(localTrendReportsProvider)[widget.reportId];
+    if (localHit != null) return localHit;
+    final serverJob = await ref.read(socialApiProvider).getTrendReport(widget.projectId, widget.reportId);
+    if (serverJob.isFailed && !_fallbackAttempted) {
+      final aiSettings = ref.read(aiSettingsRepositoryProvider).state;
+      final canFallback = aiSettings.routingMode != AiRoutingMode.cloudOnly &&
+          (aiSettings.isByokConnected || ref.read(localModelManagerProvider).state.hasUsableLocalModel);
+      if (canFallback && serverJob.topic.trim().isNotEmpty) {
+        _fallbackAttempted = true;
+        try {
+          final project = ref.read(activeProjectProvider).valueOrNull;
+          final res = await ref.read(localScriptGeneratorProvider).generateTrendReport(
+                topic: serverJob.topic,
+                project: project,
+              );
+          final existing = ref.read(localTrendReportsProvider);
+          ref.read(localTrendReportsProvider.notifier).state = {
+            ...existing,
+            widget.reportId: res.job,
+          };
+          return res.job;
+        } catch (_) {
+          // Fall through to show clean sanitized server error UI.
+        }
+      }
+    }
+    return serverJob;
+  }
 
   @override
   bool isFinished(TrendReportJob job) => !job.isRunning;

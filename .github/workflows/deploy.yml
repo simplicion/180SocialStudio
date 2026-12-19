@@ -200,16 +200,18 @@ jobs:
         working-directory: apps/frontend
         env:
           API_BASE_URL: ${{ secrets.API_BASE_URL || 'https://api.180workspace.com' }}
+          LOCAL_MODEL_MIRROR_BASE_URL: ${{ secrets.LOCAL_MODEL_MIRROR_BASE_URL || 'https://pub-73622b8ffeaa436d83a676e27d5739a6.r2.dev/models/litertlm' }}
         run: |
-          flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=180_CLIENT_ID="180_client_e87f2d5fcf3a20b6613ca1f0b10bb3de"
-          cp build/app/outputs/flutter-apk/app-release.apk ../../180-social-studio-release.apk
+          flutter build apk --release --split-per-abi --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=LOCAL_MODEL_MIRROR_BASE_URL="$LOCAL_MODEL_MIRROR_BASE_URL" --dart-define=180_CLIENT_ID="180_client_e87f2d5fcf3a20b6613ca1f0b10bb3de"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../../180-social-studio-release.apk
 
       - name: Build Android Release App Bundle (AAB)
         working-directory: apps/frontend
         env:
           API_BASE_URL: ${{ secrets.API_BASE_URL || 'https://api.180workspace.com' }}
+          LOCAL_MODEL_MIRROR_BASE_URL: ${{ secrets.LOCAL_MODEL_MIRROR_BASE_URL || 'https://pub-73622b8ffeaa436d83a676e27d5739a6.r2.dev/models/litertlm' }}
         run: |
-          flutter build appbundle --release --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=180_CLIENT_ID="180_client_e87f2d5fcf3a20b6613ca1f0b10bb3de"
+          flutter build appbundle --release --dart-define=API_BASE_URL="$API_BASE_URL" --dart-define=LOCAL_MODEL_MIRROR_BASE_URL="$LOCAL_MODEL_MIRROR_BASE_URL" --dart-define=180_CLIENT_ID="180_client_e87f2d5fcf3a20b6613ca1f0b10bb3de"
           cp build/app/outputs/bundle/release/app-release.aab ../../180-social-studio-release.aab
 
       - name: Upload Release APK

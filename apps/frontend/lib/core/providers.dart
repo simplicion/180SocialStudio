@@ -107,6 +107,10 @@ final localScriptGeneratorProvider = Provider<LocalScriptGenerator>(
 final localDirectorPlannerProvider = Provider<LocalDirectorPlanner>(
     (ref) => LocalDirectorPlanner(ref.watch(aiInferenceRouterProvider)));
 
+/// Stores locally generated Trend Lab reports (BYOK or Local Gemma 4 fallback).
+final localTrendReportsProvider =
+    StateProvider<Map<String, TrendReportJob>>((ref) => const {});
+
 /// Stores locally generated Trend Lab scripts (BYOK or Local Gemma 4 fallback).
 final localTrendScriptsProvider =
     StateProvider<Map<String, TrendScriptJob>>((ref) => const {});

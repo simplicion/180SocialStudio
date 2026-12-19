@@ -18,6 +18,7 @@ import { AGENT_TOKEN_CAPS, optionalAgentLimits } from '../budget';
 import { runJsonAgent } from '../json-agent';
 import { sanitizeInlineUntrusted } from '@workspace/video-contracts';
 import { AutopilotLLM, UsageMeter } from '../llm';
+import { skillRegistry } from '../../../skills/skill-registry';
 import type { AutopilotBrandContext, AutopilotPiece } from '../types';
 
 const HookLabSchema = z.object({
@@ -69,8 +70,11 @@ function hookDetails(p: AutopilotPiece): { details: string[]; audienceAsks: stri
 }
 
 function hookLabPrompt(brand: AutopilotBrandContext, pending: AutopilotPiece[], evals: Map<string, HookEvaluation>, round: number): string {
+    const skillBlock = skillRegistry.buildSkillDirectives({ format: 'reel', maxSkills: 4 }).promptBlock;
     return [
         brand.promptContext,
+        '',
+        skillBlock,
         '',
         round === 1
             ? 'Each hook below failed a scoring rubric. Write 3 replacement candidates per hook that fix the listed problems.'

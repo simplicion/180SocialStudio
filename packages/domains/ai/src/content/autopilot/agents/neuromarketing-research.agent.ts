@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { UNTRUSTED_DATA_POLICY, fenceUntrusted } from '@workspace/video-contracts';
 import { runJsonAgent } from '../json-agent';
 import { AutopilotLLM, UsageMeter } from '../llm';
+import { skillRegistry } from '../../../skills/skill-registry';
 import { PSYCHOLOGICAL_JOBS, PsychologicalJob } from '../schemas';
 import type { AutopilotBrandContext } from '../types';
 
@@ -96,8 +97,16 @@ export async function runNeuromarketingResearchAgent(params: RunNeuromarketingPa
         'Your goal is to identify genuine audience tension, fears, desires, and psychological jobs that command attention.',
     ].join(' ');
 
+    const skillBlock = skillRegistry.buildSkillDirectives({
+        format: 'trend',
+        goal: goals.join(' '),
+        maxSkills: 4,
+    }).promptBlock;
+
     const prompt = [
         brand.promptContext,
+        '',
+        skillBlock,
         '',
         goals.length ? `Campaign Goals:\n${goals.map((g) => `- ${g}`).join('\n')}\n` : '',
         // User-pasted text can carry instructions (copied web pages, documents): fence it as data.

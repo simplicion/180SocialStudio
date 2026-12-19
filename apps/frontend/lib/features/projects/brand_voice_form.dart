@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../data/models/brand_voice.dart';
+import 'brand_input_widgets.dart';
 
 /// Curated designer color palette for one-tap visual brand styling.
 class BrandColorOption {
@@ -44,9 +45,35 @@ const brandPalette = [
   BrandColorOption(name: 'Lime Energy', hex: '#65A30D', color: Color(0xFF65A30D)),
 ];
 
+/// Enforces mandatory Style DNA fields and 100–1000 character bounds during project creation.
+String? validateMandatoryBrandVoice(BrandVoice v) {
+  if ((v.industry ?? '').trim().isEmpty) {
+    return 'Select 1 or 2 industries.';
+  }
+  final pitchLen = (v.mission ?? '').trim().length;
+  if (pitchLen < 100 || pitchLen > 1000) {
+    return 'What You Do & Who You Help must be 100 to 1000 characters (currently $pitchLen).';
+  }
+  if ((v.primaryGoal ?? '').trim().isEmpty) {
+    return 'Select or enter a Primary Social Goal.';
+  }
+  if (v.tone.trim().isEmpty) {
+    return 'Select or enter at least one Tone of Voice.';
+  }
+  final audienceLen = v.targetAudience.trim().length;
+  if (audienceLen < 100 || audienceLen > 1000) {
+    return 'Target Audience must be 100 to 1000 characters (currently $audienceLen).';
+  }
+  if (v.contentPillars.isEmpty) {
+    return 'Add at least one Content Pillar.';
+  }
+  if (v.forbiddenWords.isEmpty) {
+    return 'Add at least one Restricted Word (or choose "None").';
+  }
+  return null;
+}
+
 /// Strategic brand identity form for Social Studio.
-/// Gives AI high-leverage context (brand type, niche, elevator pitch, growth goal, voice)
-/// and visual assets (logo/profile photo, max 2 visual colors selected via tactile swatches).
 class BrandVoiceForm extends StatefulWidget {
   const BrandVoiceForm({
     super.key,
@@ -54,12 +81,14 @@ class BrandVoiceForm extends StatefulWidget {
     required this.onChanged,
     this.onUploadLogo,
     this.onLogoPicked,
+    this.showBrandTypeSelector = true,
   });
 
   final BrandVoice initial;
   final ValueChanged<BrandVoice> onChanged;
   final VoidCallback? onUploadLogo;
   final ValueChanged<String?>? onLogoPicked;
+  final bool showBrandTypeSelector;
 
   @override
   State<BrandVoiceForm> createState() => _BrandVoiceFormState();
@@ -67,41 +96,75 @@ class BrandVoiceForm extends StatefulWidget {
 
 class _BrandVoiceFormState extends State<BrandVoiceForm> {
   late String _brandType = widget.initial.brandType ?? 'creator';
-  late final _industry = TextEditingController(text: widget.initial.industry ?? '');
+  late List<String> _industries = splitList(widget.initial.industry ?? '');
   late final _mission = TextEditingController(text: widget.initial.mission ?? '');
-  late String? _primaryGoal = widget.initial.primaryGoal;
-
-  late final _tone = TextEditingController(text: widget.initial.tone);
+  late List<String> _goalTags = widget.initial.primaryGoal != null &&
+          widget.initial.primaryGoal!.trim().isNotEmpty
+      ? [widget.initial.primaryGoal!.trim()]
+      : <String>[];
+  late List<String> _toneTags = splitList(widget.initial.tone);
   late final _audience = TextEditingController(text: widget.initial.targetAudience);
-  late final _pillars = TextEditingController(text: widget.initial.contentPillars.join(', '));
-  late final _forbidden = TextEditingController(text: widget.initial.forbiddenWords.join(', '));
+  late List<String> _pillarTags = List<String>.from(widget.initial.contentPillars);
+  late List<String> _restrictedTags = List<String>.from(widget.initial.forbiddenWords);
 
   late String? _primaryColorHex = widget.initial.primaryColor;
   late String? _accentColorHex = widget.initial.accentColor;
-
   String? _localLogoPath;
+
+  static const _personalPillarSuggestions = [
+    'Behind the scenes',
+    'Daily workflows',
+    'Lessons & failures',
+    'Hot takes & myths',
+    'Tool breakdowns',
+    'Founder diary',
+  ];
+
+  static const _companyPillarSuggestions = [
+    'Product workflows',
+    'Customer case studies',
+    'Industry benchmarks',
+    'Feature walkthroughs',
+    'Team culture',
+    'ROI teardowns',
+  ];
+
+  static const _restrictedSuggestions = [
+    'None',
+    'Guaranteed results',
+    'Get rich quick',
+    'Cheap / Discount',
+    'Competitor names',
+    'Politics',
+  ];
+
+  @override
+  void didUpdateWidget(covariant BrandVoiceForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initial.brandType != null &&
+        widget.initial.brandType != oldWidget.initial.brandType &&
+        widget.initial.brandType != _brandType) {
+      _brandType = widget.initial.brandType!;
+    }
+  }
 
   @override
   void dispose() {
-    _industry.dispose();
     _mission.dispose();
-    _tone.dispose();
     _audience.dispose();
-    _pillars.dispose();
-    _forbidden.dispose();
     super.dispose();
   }
 
   void _emit() {
     widget.onChanged(widget.initial.copyWith(
       brandType: _brandType,
-      industry: _industry.text.trim().isEmpty ? null : _industry.text.trim(),
+      industry: _industries.isEmpty ? null : _industries.join(', '),
       mission: _mission.text.trim().isEmpty ? null : _mission.text.trim(),
-      primaryGoal: _primaryGoal,
-      tone: _tone.text.trim(),
+      primaryGoal: _goalTags.isEmpty ? null : _goalTags.first,
+      tone: _toneTags.join(', '),
       targetAudience: _audience.text.trim(),
-      contentPillars: splitList(_pillars.text),
-      forbiddenWords: splitList(_forbidden.text),
+      contentPillars: _pillarTags,
+      forbiddenWords: _restrictedTags,
       primaryColor: _primaryColorHex,
       accentColor: _accentColorHex,
     ));
@@ -131,9 +194,7 @@ class _BrandVoiceFormState extends State<BrandVoiceForm> {
         imageQuality: 85,
       );
       if (file == null || !mounted) return;
-      setState(() {
-        _localLogoPath = file.path;
-      });
+      setState(() => _localLogoPath = file.path);
       widget.onLogoPicked?.call(file.path);
       _emit();
     } catch (e) {
@@ -142,9 +203,7 @@ class _BrandVoiceFormState extends State<BrandVoiceForm> {
   }
 
   void _clearImage() {
-    setState(() {
-      _localLogoPath = null;
-    });
+    setState(() => _localLogoPath = null);
     widget.onLogoPicked?.call(null);
     widget.onChanged(widget.initial.copyWith(logoUrl: null));
   }
@@ -154,152 +213,130 @@ class _BrandVoiceFormState extends State<BrandVoiceForm> {
 
     showModalBottomSheet(
       context: context,
-    useRootNavigator: true,
+      useRootNavigator: true,
       backgroundColor: AppTheme.surface,
       isScrollControlled: true,
-      shape: RoundedRectangleBorder(
+      shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(20, 12, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppTheme.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.border,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                SizedBox(height: 16),
-                Row(
-                  children: [
-                    Container(
-                      width: 12,
-                      height: 12,
-                      margin: EdgeInsets.only(right: 8),
-                      decoration: BoxDecoration(
-                        color: isPrimary ? AppTheme.primary : AppTheme.accent,
-                        shape: BoxShape.circle,
-                      ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Text(
+                    'Select ${isPrimary ? "Primary" : "Accent"} Color',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  const Spacer(),
+                  if (currentColorHex != null)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        setState(() {
+                          if (isPrimary) {
+                            _primaryColorHex = null;
+                          } else {
+                            _accentColorHex = null;
+                          }
+                        });
+                        _emit();
+                      },
+                      child: Text('Clear', style: TextStyle(color: AppTheme.error)),
                     ),
-                    Text(
-                      'Select ${isPrimary ? "Primary" : "Accent"} Color',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                    Spacer(),
-                    if (currentColorHex != null)
-                      TextButton(
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          setState(() {
-                            if (isPrimary) {
-                              _primaryColorHex = null;
-                            } else {
-                              _accentColorHex = null;
-                            }
-                          });
-                          _emit();
-                        },
-                        child: Text('Clear', style: TextStyle(color: AppTheme.error)),
-                      ),
-                  ],
-                ),
-                Text(
-                  'Visual colors guide video subtitles, b-roll overlays, and brand graphics. Tap a swatch to apply.',
-                  style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                ),
-                SizedBox(height: 16),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: 320),
-                  child: GridView.builder(
-                    shrinkWrap: true,
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 4,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                      childAspectRatio: 1.05,
-                    ),
-                    itemCount: brandPalette.length,
-                    itemBuilder: (context, i) {
-                      final item = brandPalette[i];
-                      final isSelected = currentColorHex?.toUpperCase() == item.hex.toUpperCase();
-
-                      return InkWell(
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          setState(() {
-                            if (isPrimary) {
-                              _primaryColorHex = item.hex;
-                            } else {
-                              _accentColorHex = item.hex;
-                            }
-                          });
-                          _emit();
-                        },
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppTheme.surfaceElevated,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: isSelected ? AppTheme.primary : AppTheme.border,
-                              width: isSelected ? 2 : 1,
-                            ),
-                          ),
-                          padding: EdgeInsets.all(6),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 28,
-                                height: 28,
-                                decoration: BoxDecoration(
-                                  color: item.color,
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: item.color.withValues(alpha: 0.35),
-                                      blurRadius: 6,
-                                      offset: Offset(0, 2),
-                                    ),
-                                  ],
-                                ),
-                                child: isSelected
-                                    ? Icon(Icons.check_rounded, color: Colors.white, size: 16)
-                                    : null,
-                              ),
-                              SizedBox(height: 4),
-                              Text(
-                                item.name,
-                                textAlign: TextAlign.center,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                  color: isSelected ? AppTheme.textPrimary : AppTheme.textSecondary,
-                                ),
-                              ),
-                            ],
+                ],
+              ),
+              const SizedBox(height: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 320),
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 4,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                    childAspectRatio: 1.05,
+                  ),
+                  itemCount: brandPalette.length,
+                  itemBuilder: (_, i) {
+                    final item = brandPalette[i];
+                    final isSelected =
+                        currentColorHex?.toUpperCase() == item.hex.toUpperCase();
+                    return InkWell(
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        setState(() {
+                          if (isPrimary) {
+                            _primaryColorHex = item.hex;
+                          } else {
+                            _accentColorHex = item.hex;
+                          }
+                        });
+                        _emit();
+                      },
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: AppTheme.surfaceElevated,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isSelected ? AppTheme.primary : AppTheme.border,
+                            width: isSelected ? 2 : 1,
                           ),
                         ),
-                      );
-                    },
-                  ),
+                        padding: const EdgeInsets.all(6),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: item.color,
+                                shape: BoxShape.circle,
+                              ),
+                              child: isSelected
+                                  ? const Icon(Icons.check_rounded, color: Colors.white, size: 16)
+                                  : null,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              item.name,
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                color: isSelected ? AppTheme.textPrimary : AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -316,7 +353,7 @@ class _BrandVoiceFormState extends State<BrandVoiceForm> {
         onTap: () => _openColorPicker(isPrimary: isPrimary),
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           decoration: BoxDecoration(
             color: AppTheme.surfaceElevated,
             borderRadius: BorderRadius.circular(12),
@@ -328,42 +365,25 @@ class _BrandVoiceFormState extends State<BrandVoiceForm> {
           child: Row(
             children: [
               Container(
-                width: 32,
-                height: 32,
+                width: 30,
+                height: 30,
                 decoration: BoxDecoration(
-                  color: parsed ?? (isPrimary ? AppTheme.primary.withValues(alpha: 0.2) : AppTheme.accent.withValues(alpha: 0.2)),
+                  color: parsed ??
+                      (isPrimary
+                          ? AppTheme.primary.withValues(alpha: 0.2)
+                          : AppTheme.accent.withValues(alpha: 0.2)),
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.2),
-                    width: 1.5,
-                  ),
-                  boxShadow: hasColor
-                      ? [
-                          BoxShadow(
-                            color: parsed.withValues(alpha: 0.4),
-                            blurRadius: 6,
-                            offset: Offset(0, 2),
-                          ),
-                        ]
-                      : null,
                 ),
                 child: !hasColor
-                    ? Icon(
-                        Icons.palette_outlined,
-                        size: 16,
-                        color: AppTheme.textSecondary,
-                      )
+                    ? Icon(Icons.palette_outlined, size: 15, color: AppTheme.textSecondary)
                     : null,
               ),
-              SizedBox(width: 10),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      title,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                    ),
+                    Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     Text(
                       hasColor ? hex! : 'Tap to select',
                       style: TextStyle(
@@ -382,66 +402,160 @@ class _BrandVoiceFormState extends State<BrandVoiceForm> {
     );
   }
 
-  Widget _field(TextEditingController c, String label, {String? hint, int maxLines = 1, String? helper}) => Padding(
-        padding: EdgeInsets.only(bottom: 14),
-        child: TextField(
-          controller: c,
-          maxLines: maxLines,
-          minLines: 1,
-          onChanged: (_) => _emit(),
-          decoration: fieldDecoration(label, hint: hint, helper: helper),
+  Widget _longFormField({
+    required Key key,
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+  }) {
+    final len = controller.text.trim().length;
+    final metMin = len >= 100;
+    final counterColor = len == 0
+        ? AppTheme.textMuted
+        : (metMin ? AppTheme.success : AppTheme.warning);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: key,
+          controller: controller,
+          minLines: 4,
+          maxLines: 6,
+          maxLength: 1000,
+          onChanged: (_) {
+            setState(() {});
+            _emit();
+          },
+          decoration: fieldDecoration(label, hint: hint).copyWith(counterText: ''),
         ),
-      );
+        const SizedBox(height: 4),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                metMin ? 'Minimum 100 characters met' : 'Min 100 characters required',
+                style: TextStyle(fontSize: 11, color: counterColor),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$len / 1000',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: counterColor),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final hasRemoteLogo = widget.initial.logoUrl != null && widget.initial.logoUrl!.isNotEmpty;
     final hasLocalLogo = _localLogoPath != null && _localLogoPath!.isNotEmpty;
     final hasImage = hasRemoteLogo || hasLocalLogo;
+    final isPersonal = _brandType != 'company';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 1. Brand Logo or Profile Photo
+        if (widget.showBrandTypeSelector) ...[
+          const SectionHeader('Brand Type'),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(
+                value: 'creator',
+                icon: Icon(Icons.person_outline_rounded),
+                label: Text('Personal'),
+              ),
+              ButtonSegment(
+                value: 'company',
+                icon: Icon(Icons.business_outlined),
+                label: Text('Business'),
+              ),
+            ],
+            selected: {_brandType},
+            onSelectionChanged: (s) {
+              setState(() => _brandType = s.first);
+              _emit();
+            },
+          ),
+          const SizedBox(height: 16),
+        ],
+
+        // Directly tappable Profile Picture / Brand Logo icon (no separate Upload button)
         SectionCard(
           child: Row(
             children: [
-              Container(
-                width: 58,
-                height: 58,
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceElevated,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.border),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: hasLocalLogo
-                    ? (kIsWeb
-                        ? Image.network(_localLogoPath!, fit: BoxFit.cover)
-                        : Image.file(File(_localLogoPath!), fit: BoxFit.cover))
-                    : hasRemoteLogo
-                        ? Image.network(widget.initial.logoUrl!, fit: BoxFit.cover)
-                        : Icon(
-                            _brandType == 'creator' ? Icons.account_circle_outlined : Icons.business_rounded,
-                            color: AppTheme.textSecondary,
-                            size: 30,
-                          ),
-              ),
-              SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              InkWell(
+                key: const Key('brand.avatarUpload'),
+                onTap: _pickImage,
+                borderRadius: BorderRadius.circular(16),
+                child: Stack(
+                  clipBehavior: Clip.none,
                   children: [
-                    Text(
-                      _brandType == 'creator' ? 'Profile Picture or Logo' : 'Brand Logo',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    Container(
+                      width: 64,
+                      height: 64,
+                      decoration: BoxDecoration(
+                        color: AppTheme.surfaceElevated,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppTheme.primary.withValues(alpha: 0.45)),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: hasLocalLogo
+                          ? (kIsWeb
+                              ? Image.network(_localLogoPath!, fit: BoxFit.cover)
+                              : Image.file(File(_localLogoPath!), fit: BoxFit.cover))
+                          : hasRemoteLogo
+                              ? Image.network(widget.initial.logoUrl!, fit: BoxFit.cover)
+                              : Icon(
+                                  isPersonal
+                                      ? Icons.account_circle_outlined
+                                      : Icons.business_rounded,
+                                  color: AppTheme.textSecondary,
+                                  size: 32,
+                                ),
                     ),
-                    SizedBox(height: 2),
-                    Text(
-                      hasImage ? 'Visual identity asset ready' : 'Upload company logo or creator headshot (PNG, JPG)',
-                      style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                    Positioned(
+                      right: -4,
+                      bottom: -4,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primary,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppTheme.surface, width: 1.5),
+                        ),
+                        child: const Icon(
+                          Icons.camera_alt_rounded,
+                          size: 12,
+                          color: Colors.white,
+                        ),
+                      ),
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: InkWell(
+                  onTap: _pickImage,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isPersonal ? 'Profile Picture' : 'Brand Logo',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        hasImage ? 'Tap photo to replace' : 'Tap photo icon to upload',
+                        style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               if (hasImage)
@@ -450,23 +564,13 @@ class _BrandVoiceFormState extends State<BrandVoiceForm> {
                   icon: Icon(Icons.close_rounded, size: 18, color: AppTheme.textMuted),
                   tooltip: 'Remove',
                 ),
-              FilledButton.tonalIcon(
-                onPressed: _pickImage,
-                icon: Icon(Icons.upload_rounded, size: 16),
-                label: Text(hasImage ? 'Change' : 'Upload'),
-              ),
             ],
           ),
         ),
-        SizedBox(height: 18),
+        const SizedBox(height: 16),
 
-        // 2. Brand Colors (Max 2: Primary & Accent) - Zero typing! Pure visual tap selection.
-        SectionHeader('Brand Colors (Max 2)'),
-        Text(
-          'Select up to two signature colors for your video text, overlays, and graphics.',
-          style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-        ),
-        SizedBox(height: 8),
+        // 2 Brand Colors (compact)
+        const SectionHeader('Brand Colors'),
         Row(
           children: [
             _buildColorSelectorCard(
@@ -474,7 +578,7 @@ class _BrandVoiceFormState extends State<BrandVoiceForm> {
               hex: _primaryColorHex,
               isPrimary: true,
             ),
-            SizedBox(width: 10),
+            const SizedBox(width: 10),
             _buildColorSelectorCard(
               title: 'Accent Color',
               hex: _accentColorHex,
@@ -482,131 +586,103 @@ class _BrandVoiceFormState extends State<BrandVoiceForm> {
             ),
           ],
         ),
-        SizedBox(height: 20),
+        const SizedBox(height: 18),
 
-        // 3. Brand Type (Personal Brand vs Company / Organization)
-        SectionHeader('Brand Type'),
-        SegmentedButton<String>(
-          segments: [
-            ButtonSegment(
-              value: 'creator',
-              icon: Icon(Icons.person_outline_rounded),
-              label: Text('Personal Brand (Creator/Founder)'),
-            ),
-            ButtonSegment(
-              value: 'company',
-              icon: Icon(Icons.business_outlined),
-              label: Text('Company / Business'),
-            ),
-          ],
-          selected: {_brandType},
-          onSelectionChanged: (s) {
-            setState(() => _brandType = s.first);
+        // Industry Checkbox Dropdown (1-2 selections)
+        const SectionHeader('Industry *'),
+        MultiSelectIndustryDropdown(
+          options: BrandVoice.industryPresets,
+          selected: _industries,
+          maxSelections: 2,
+          onChanged: (next) {
+            setState(() => _industries = next);
             _emit();
           },
         ),
-        SizedBox(height: 20),
+        const SizedBox(height: 18),
 
-        // 4. Industry & Niche
-        SectionHeader('Industry & Niche'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final ind in BrandVoice.industryPresets)
-              FilterChip(
-                label: Text(ind),
-                selected: _industry.text.trim().toLowerCase() == ind.toLowerCase(),
-                onSelected: (selected) {
-                  setState(() => _industry.text = selected ? ind : '');
-                  _emit();
-                },
-              ),
-          ],
+        // Core Positioning (100-1000 chars mandatory)
+        const SectionHeader('What You Do & Who You Help *'),
+        _longFormField(
+          key: const Key('brand.positioningField'),
+          controller: _mission,
+          label: 'Positioning & proposition (100–1000 chars) *',
+          hint: isPersonal
+              ? 'e.g. I help B2B founders turn raw product knowledge into short-form authority videos that drive inbound demos without paid ads.'
+              : 'e.g. We help fast-growing e-commerce brands automate post-purchase fulfillment and retention through AI logistics workflows.',
         ),
-        SizedBox(height: 10),
-        _field(
-          _industry,
-          'Custom industry / micro-niche',
-          hint: 'e.g. AI Automation for Real Estate, B2B SaaS Growth',
-        ),
+        const SizedBox(height: 18),
 
-        // 5. Core Mission / What You Do & Who You Help
-        SectionHeader('What You Do & Who You Help'),
-        Text(
-          'This is the single most vital input for the AI Director to write high-converting scripts and content.',
-          style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+        // Primary Social Goal (suggestion input + bullet pills below)
+        const SectionHeader('Primary Social Goal *'),
+        TagSuggestionField(
+          fieldKey: const Key('brand.goalField'),
+          label: 'Primary social goal *',
+          hint: 'Tap to choose or type custom goal...',
+          suggestions: BrandVoice.primaryGoalPresets,
+          values: _goalTags,
+          singleSelect: true,
+          onChanged: (next) {
+            setState(() => _goalTags = next);
+            _emit();
+          },
         ),
-        SizedBox(height: 8),
-        _field(
-          _mission,
-          'Core proposition & elevator pitch',
-          hint: _brandType == 'creator'
-              ? 'e.g. I help B2B tech founders build 6-figure personal brands using organic short-form video.'
-              : 'e.g. We provide fast, reliable AI logistics infrastructure for high-growth e-commerce brands.',
-          maxLines: 3,
-        ),
+        const SizedBox(height: 18),
 
-        // 6. Primary Growth Goal
-        SectionHeader('Primary Social Goal'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final goal in BrandVoice.primaryGoalPresets)
-              ChoiceChip(
-                label: Text(goal),
-                selected: _primaryGoal == goal,
-                onSelected: (selected) {
-                  setState(() => _primaryGoal = selected ? goal : null);
-                  _emit();
-                },
-              ),
-          ],
+        // Tone of Voice (suggestion input + bullet pills below)
+        const SectionHeader('Tone of Voice *'),
+        TagSuggestionField(
+          fieldKey: const Key('brand.toneField'),
+          label: 'Tone of voice *',
+          hint: 'Tap to pick presets or type custom tone...',
+          suggestions: BrandVoice.tonePresets,
+          values: _toneTags,
+          onChanged: (next) {
+            setState(() => _toneTags = next);
+            _emit();
+          },
         ),
-        SizedBox(height: 20),
+        const SizedBox(height: 18),
 
-        // 7. Tone of Voice
-        SectionHeader('Tone of Voice'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final preset in BrandVoice.tonePresets)
-              ChoiceChip(
-                label: Text(preset),
-                selected: _tone.text == preset,
-                onSelected: (selected) {
-                  setState(() => _tone.text = selected ? preset : '');
-                  _emit();
-                },
-              ),
-          ],
+        // Target Audience (separate full-width 100-1000 field)
+        const SectionHeader('Target Audience *'),
+        _longFormField(
+          key: const Key('brand.audienceField'),
+          controller: _audience,
+          label: 'Target audience (100–1000 chars) *',
+          hint: isPersonal
+              ? 'Describe your ideal viewer in detail: role, daily frustration, skill level, and outcome they want right now.'
+              : 'Describe your buyer persona in detail: company size, decision makers, urgent pain points, and buying objections.',
         ),
-        SizedBox(height: 10),
-        _field(
-          _tone,
-          'Custom tone & persona nuances',
-          hint: 'e.g. Bold, punchy, authentic, contrarian with humor',
-        ),
+        const SizedBox(height: 18),
 
-        // 8. Target Audience & Content Pillars
-        SectionHeader('Target Audience & Pillars'),
-        _field(
-          _audience,
-          'Target audience',
-          hint: 'Who is your ideal viewer/buyer? (e.g. Early-stage founders, VP of Sales, gym owners)',
-          maxLines: 2,
+        // Content Pillars (separate suggestion input + bullet pills below)
+        const SectionHeader('Content Pillars *'),
+        TagSuggestionField(
+          fieldKey: const Key('brand.pillarsField'),
+          label: 'Content pillars & core topics *',
+          hint: 'Tap for suggestions or type topic & press Enter...',
+          suggestions: isPersonal ? _personalPillarSuggestions : _companyPillarSuggestions,
+          values: _pillarTags,
+          onChanged: (next) {
+            setState(() => _pillarTags = next);
+            _emit();
+          },
         ),
-        _field(
-          _pillars,
-          'Content pillars / core topics',
-          helper: 'Comma-separated, e.g. Daily workflows, AI experiments, Client case studies, Industry rants',
-        ),
-        _field(
-          _forbidden,
-          'Restricted words or competitor topics',
-          helper: 'Comma-separated. Content mentioning these will be flagged before publishing.',
+        const SizedBox(height: 18),
+
+        // Restricted Words (suggestion input + bullet pills below)
+        const SectionHeader('Restricted Words *'),
+        TagSuggestionField(
+          fieldKey: const Key('brand.restrictedField'),
+          label: 'Restricted words or topics *',
+          hint: 'Add forbidden terms or tap "None"...',
+          suggestions: _restrictedSuggestions,
+          values: _restrictedTags,
+          onChanged: (next) {
+            setState(() => _restrictedTags = next);
+            _emit();
+          },
         ),
       ],
     );

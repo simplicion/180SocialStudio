@@ -96,7 +96,9 @@ class _CreateScriptSheetState extends ConsumerState<CreateScriptSheet> {
     setState(() => _busy = true);
     try {
       final aiSettings = ref.read(aiSettingsRepositoryProvider).state;
-      final useDirectAi = aiSettings.routingMode == AiRoutingMode.localOnly ||
+      final isLocalReport = widget.reportId.startsWith('local_trend_');
+      final useDirectAi = isLocalReport ||
+          aiSettings.routingMode == AiRoutingMode.localOnly ||
           aiSettings.isByokConnected;
       String pieceId;
 

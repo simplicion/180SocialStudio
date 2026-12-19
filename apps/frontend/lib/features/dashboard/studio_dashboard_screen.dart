@@ -49,8 +49,12 @@ class ProjectSection {
 PreferredSizeWidget workspaceAppBar(BuildContext context, WidgetRef ref, {List<Widget> actions = const []}) {
   final pendingApprovals = ref.watch(pendingApprovalsCountProvider);
   return AppBar(
+    centerTitle: false,
     titleSpacing: 16,
-    title: ProjectSwitcher(),
+    title: const Align(
+      alignment: Alignment.centerLeft,
+      child: ProjectSwitcher(),
+    ),
     actions: [
       ...actions,
       IconButton(
@@ -584,7 +588,6 @@ class _Overview extends ConsumerWidget {
       child: ListView(
         padding: EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [
-          _Header(project: project),
           SectionHeader('Workspace'),
           // Horizontally scrollable so new tools fit without shrinking the tiles; Trend Lab opens its sheet.
           SizedBox(
@@ -717,30 +720,11 @@ class _Overview extends ConsumerWidget {
                                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
                               ),
                               const SizedBox(height: 2),
-                              Wrap(
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    '$daysLeftInMonth days left',
-                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppTheme.accentBlue),
-                                  ),
-                                  Text(
-                                    ' · ',
-                                    style: TextStyle(fontSize: 10, color: AppTheme.textMuted),
-                                  ),
-                                  Text(
-                                    'Scheduled this week',
-                                    style: TextStyle(fontSize: 10, color: AppTheme.textMuted),
-                                  ),
-                                  Text(
-                                    ': ',
-                                    style: TextStyle(fontSize: 10, color: AppTheme.textMuted),
-                                  ),
-                                  Text(
-                                    '$scheduledThisWeek',
-                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppTheme.textSecondary),
-                                  ),
-                                ],
+                              Text(
+                                (scheduledThisMonth == 0 && scheduledThisWeek == 0 && postedThisMonth == 0)
+                                    ? 'No posts queued yet'
+                                    : 'This week: $scheduledThisWeek queued',
+                                style: TextStyle(fontSize: 10, color: AppTheme.textMuted),
                               ),
                             ],
                           ),
@@ -932,9 +916,12 @@ class _Overview extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            '$presenceText\n'
-            '• Growth Reality: $postedMonth posts delivered this month with $daysLeft days remaining in $monthName. Pacing is consistent across feed and video formats.\n'
-            '• AI Manager Recommendation: Publish short-form video hooks before 6 PM UTC to maximize audience retention and conversion.',
+            (postedMonth == 0 && scheduledWeek == 0)
+                ? '$presenceText\n'
+                    '• Workspace Status: No posts scheduled or published yet.\n'
+                    '• Next Step: Generate a sprint in Planner or research a niche topic in Trend Lab.'
+                : '$presenceText\n'
+                    '• Activity: $postedMonth published this month · $scheduledWeek scheduled this week.',
             style: TextStyle(fontSize: 12, height: 1.45, color: AppTheme.textSecondary),
           ),
         ],
@@ -1295,39 +1282,6 @@ String _formatCompact(num number) {
   }
   return NumberFormat.decimalPattern().format(number);
 }
-
-/// Clean Hero card showing active project info, status, description, and timezone.
-class _Header extends StatelessWidget {
-  const _Header({required this.project});
-  final Project project;
-
-  @override
-  Widget build(BuildContext context) {
-    return SectionCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: Text(
-              'Overview',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-            ),
-          ),
-          StatusChip(label: project.status.label, color: project.status.color),
-        ]),
-        if (project.description?.isNotEmpty ?? false) ...[
-          SizedBox(height: 6),
-          Text(
-            project.description!,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.textSecondary),
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ]),
-    );
-  }
-}
-
 
 /// Compact post row used across the app.
 class PostTile extends StatelessWidget {

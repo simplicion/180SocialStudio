@@ -60,7 +60,7 @@ export type ContentMixConfig = z.infer<typeof ContentMixConfigSchema>;
 // ---------------------------------------------------------------- strategist
 
 export const StrategySlotSchema = z.object({
-    day: z.number().int().min(1).max(31),
+    day: z.number().int().min(1).max(90),
     platforms: z.array(platformSchema).min(1).max(4),
     format: z.enum(CONTENT_FORMATS),
     pillar: nonEmpty(80),

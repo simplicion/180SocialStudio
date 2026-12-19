@@ -19,6 +19,7 @@ const suites = [
     { name: 'Desktop Device Registry & Push Simulation', cmd: 'npx tsx --test apps/backend/src/api/v1/desktop/desktop-device.test.ts' },
     { name: 'Tenant Isolation & Route Auth Simulation', cmd: 'npx tsx --test --test-force-exit apps/backend/src/api/v1/social-media/tenant-routes.test.ts' },
     { name: 'AI Director Engine & Fallback Simulation', cmd: 'npx tsx packages/domains/ai/tests/video-director.test.ts' },
+    { name: 'Workspace Skills Registry, 90d & Agent Checks', cmd: 'npx tsx --test packages/domains/ai/tests/skill-registry.test.ts' },
     { name: 'Trend Lab & Autopilot Domain Simulation', cmd: 'npx tsx --test --test-force-exit apps/backend/src/api/v1/social-media/trend-lab/trend-lab.test.ts apps/backend/src/api/v1/social-media/autopilot/autopilot.test.ts' },
 ];
 

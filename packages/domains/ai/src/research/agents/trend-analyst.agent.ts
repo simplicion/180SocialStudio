@@ -10,6 +10,7 @@ import { runJsonAgent } from '../../content/autopilot/json-agent';
 import type { AutopilotLLM, UsageMeter } from '../../content/autopilot/llm';
 import { UNTRUSTED_DATA_POLICY, fenceUntrusted, neutraliseUntrustedText, sanitizeInlineUntrusted } from '@workspace/video-contracts';
 import { AnalystOutput, AnalystOutputSchema, ResearchItem } from '../types';
+import { skillRegistry } from '../../skills/skill-registry';
 
 const MAX_EVIDENCE_CHARS = 16_000;
 
@@ -84,6 +85,8 @@ export async function runTrendAnalystAgent(params: {
             '',
             'The creator (judge brand fit against this):',
             params.brandContext,
+            '',
+            skillRegistry.buildSkillDirectives({ format: 'trend', compact: true }).promptBlock,
             '',
             'Evidence (each line: [id] source | date | engagement | title, then text and [id#n] comments):',
             fenceUntrusted('research', evidenceLines(params.items), { maxChars: MAX_EVIDENCE_CHARS + 2000 }).block,
