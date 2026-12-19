@@ -66,7 +66,13 @@ router.post('/checkout', protect, async (req: Request, res: Response) => {
         return res.json({ success: true, ...checkout });
     } catch (error: any) {
         console.error('[SocialBillingRoutes] Error creating checkout:', error);
-        return res.status(500).json({ success: false, error: 'CHECKOUT_FAILED', message: error.message });
+        const status = Number(error?.statusCode);
+        const httpStatus = Number.isInteger(status) && status >= 400 && status < 600 ? status : 500;
+        return res.status(httpStatus).json({
+            success: false,
+            error: error?.code || 'CHECKOUT_FAILED',
+            message: error?.message || 'Checkout creation failed',
+        });
     }
 });
 

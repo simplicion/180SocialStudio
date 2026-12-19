@@ -22,8 +22,9 @@ export async function requireActiveSubscriptionOrPass(req: Request, res: Respons
         const user = (req as any).user;
         const userId = user?.id || 'creator_user';
         const companyId = user?.companyId || (req as any).companyId;
+        const userEmail = user?.email;
 
-        const billing = await SocialBillingService.checkAccess(userId, companyId);
+        const billing = await SocialBillingService.checkAccess(userId, companyId, userEmail);
 
         if (!billing.canAccess) {
             return res.status(403).json({
@@ -39,7 +40,13 @@ export async function requireActiveSubscriptionOrPass(req: Request, res: Respons
         next();
     } catch (err: any) {
         console.error('[creatorAccessGuard] Error checking access:', err.message);
-        // Fail open to next if transient DB error, or next()
+        if (process.env.NODE_ENV === 'production') {
+            return res.status(503).json({
+                success: false,
+                code: 'BILLING_VERIFICATION_UNAVAILABLE',
+                error: 'Unable to verify subscription status right now. Please try again.',
+            });
+        }
         next();
     }
 }

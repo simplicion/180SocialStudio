@@ -37,16 +37,42 @@ app.use(compression());
 
 // CORS configuration for mobile and web studios
 const allowedOrigins = process.env.CLIENT_URL
-    ? process.env.CLIENT_URL.split(',').map((u) => u.trim())
+    ? process.env.CLIENT_URL.split(',').map((u) => u.trim()).filter(Boolean)
     : ['http://localhost:3000', 'http://localhost:3002', 'http://10.0.2.2:4007'];
+
+function isAllowedCorsOrigin(origin?: string): boolean {
+    if (!origin) return true; // Native mobile / desktop / server-to-server clients
+    if (allowedOrigins.includes(origin)) return true;
+    try {
+        const parsed = new URL(origin);
+        const host = parsed.hostname.toLowerCase();
+        if (host === 'localhost' || host === '127.0.0.1' || host === '10.0.2.2') {
+            return true;
+        }
+        if (
+            parsed.protocol === 'https:' &&
+            (host === '180workspace.com' ||
+                host.endsWith('.180workspace.com') ||
+                host === '180core.cloud' ||
+                host.endsWith('.180core.cloud') ||
+                host === 'vaishora.com' ||
+                host.endsWith('.vaishora.com'))
+        ) {
+            return true;
+        }
+    } catch {
+        return false;
+    }
+    return false;
+}
 
 app.use(
     cors({
         origin: (origin, callback) => {
-            if (!origin || allowedOrigins.includes(origin) || origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1')) {
+            if (isAllowedCorsOrigin(origin)) {
                 return callback(null, true);
             }
-            return callback(null, true); // Allow native mobile clients
+            return callback(null, false);
         },
         credentials: true,
         allowedHeaders: [

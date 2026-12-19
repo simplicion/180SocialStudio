@@ -2,8 +2,72 @@ import { Router, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from '@workspace/db';
 import { protect, AuthenticatedRequest } from '../middleware/auth';
+import { SocialBillingService } from '../api/v1/social-media/billing/social-billing.service';
 
 const router = Router();
+
+/**
+ * Resolves a tenant company strictly scoped to the user/company context.
+ * Never falls back to `db.company.findFirst()` across tenants.
+ */
+async function resolveUserScopedCompany(
+    db: any,
+    opts: { userId?: string; email?: string; displayName?: string; explicitCompanyId?: string }
+): Promise<any> {
+    const displayName = opts.displayName || (opts.email ? opts.email.split('@')[0] : 'Creator');
+    const workspaceName = `${displayName}'s Studio`;
+    const scopedId =
+        opts.explicitCompanyId &&
+        opts.explicitCompanyId !== 'undefined' &&
+        opts.explicitCompanyId !== 'null'
+            ? opts.explicitCompanyId
+            : opts.userId
+                ? `co_${String(opts.userId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}`
+                : `co_${Date.now()}`;
+
+    let company: any = null;
+    try {
+        if (opts.explicitCompanyId && opts.explicitCompanyId !== 'undefined' && opts.explicitCompanyId !== 'null') {
+            company = await db.company.findUnique({ where: { id: opts.explicitCompanyId } });
+        }
+        if (!company && opts.email) {
+            const existingUser = await db.user.findFirst({
+                where: { email: opts.email.trim().toLowerCase() },
+                select: { companyId: true },
+            });
+            if (existingUser?.companyId) {
+                company = await db.company.findUnique({ where: { id: existingUser.companyId } });
+            }
+        }
+        if (!company) {
+            company = await db.company.findUnique({ where: { id: scopedId } });
+        }
+        if (!company) {
+            company = await db.company.create({
+                data: {
+                    id: scopedId,
+                    name: workspaceName,
+                    slug: `${displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'creator'}-${Date.now()}`,
+                    subscriptionStatus: 'trial',
+                },
+            });
+        } else if (company.name === '180 Social Studio Creator Space' || company.name === 'default_creator_company') {
+            company = await db.company.update({
+                where: { id: company.id },
+                data: { name: workspaceName },
+            });
+        }
+    } catch {
+        company = {
+            id: scopedId,
+            name: workspaceName,
+            companyName: workspaceName,
+            slug: 'workspace',
+        };
+    }
+
+    return company;
+}
 
 function getJwtSecret(): string {
     const s = process.env.JWT_SECRET || process.env.JWT_ACCESS_SECRET;
@@ -42,48 +106,109 @@ function mintTokens(user: any, companyId?: string) {
 // POST /api/auth/login
 router.post('/login', async (req: Request, res: Response) => {
     try {
-        const { email, password } = req.body;
-        if (!email) {
+        const { email, password } = req.body || {};
+        if (!email || typeof email !== 'string' || !email.trim()) {
             return res.status(400).json({ success: false, error: 'Email is required' });
         }
 
-        // Find user by email in database with resilient DB fallback
-        const db = prisma as any;
-        let user: any = null;
-        let company: any = null;
+        const normalizedEmail = email.trim().toLowerCase();
+        const isProd = process.env.NODE_ENV === 'production';
 
-        try {
-            user = await db.user.findFirst({ where: { email: email.trim().toLowerCase() } });
-            if (user) {
-                // Find user's company
-                if (user.companyId) {
-                    company = await db.company.findUnique({ where: { id: user.companyId } });
-                } else {
-                    company = await db.company.findFirst();
-                }
+        if (isProd || process.env.STRICT_AUTH_LOGIN === 'true') {
+            if (!password || typeof password !== 'string') {
+                return res.status(400).json({ success: false, error: 'Password is required' });
             }
-        } catch (dbErr: any) {
-            console.warn('[auth/login] Database lookup warning, using resilient fallback:', dbErr.message);
-        }
+            const identityServer = (process.env.IDENTITY_SERVER_URL || 'https://api.180core.cloud').replace(/\/+$/, '');
+            let verifiedUser: any = null;
+            let remoteStatus = 401;
+            for (const ep of [`${identityServer}/api/v1/auth/login`, `${identityServer}/api/auth/login`]) {
+                try {
+                    const remoteRes = await fetch(ep, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ email: normalizedEmail, password }),
+                    });
+                    remoteStatus = remoteRes.status;
+                    if (remoteRes.ok) {
+                        const remoteData: any = await remoteRes.json();
+                        verifiedUser = remoteData?.user || remoteData;
+                        if (verifiedUser?.email || verifiedUser?.id || verifiedUser?.sub) {
+                            break;
+                        }
+                    }
+                } catch (_) {}
+            }
+            if (!verifiedUser || (!verifiedUser.email && !verifiedUser.id && !verifiedUser.sub)) {
+                return res.status(remoteStatus === 403 ? 403 : 401).json({
+                    success: false,
+                    code: 'INVALID_CREDENTIALS',
+                    error: 'Invalid email or password. Sign in with 180 Core OAuth or valid credentials.',
+                });
+            }
 
-        if (!user) {
-            // Fallback for creator sandbox / first-run
-            let firstCompany: any = null;
+            const db = prisma as any;
+            const uId = verifiedUser.id || verifiedUser.sub || `usr_${Date.now()}`;
+            const uName = verifiedUser.name || verifiedUser.displayName || normalizedEmail.split('@')[0];
+            const company = await resolveUserScopedCompany(db, {
+                userId: uId,
+                email: normalizedEmail,
+                displayName: uName,
+                explicitCompanyId: verifiedUser.companyId || verifiedUser.tenantId,
+            });
             try {
-                firstCompany = await db.company.findFirst();
+                await db.user.upsert({
+                    where: { email: normalizedEmail },
+                    update: { name: uName, companyId: company.id },
+                    create: { id: uId, email: normalizedEmail, name: uName, role: verifiedUser.role || 'creator', companyId: company.id },
+                });
             } catch (_) {}
 
-            user = {
-                id: 'creator_usr_' + Date.now(),
-                email: email.trim().toLowerCase(),
-                name: email.split('@')[0],
-                role: 'creator',
-                companyId: firstCompany?.id || 'default_company_id',
-            };
-            company = firstCompany || { id: 'default_company_id', name: 'Social Studio Creator Space' };
+            const user = { id: uId, email: normalizedEmail, name: uName, role: verifiedUser.role || 'creator', companyId: company.id };
+            const tokens = mintTokens(user, company.id);
+            return res.json({
+                token: tokens.accessToken,
+                accessToken: tokens.accessToken,
+                refreshToken: tokens.refreshToken,
+                tokenType: 'Bearer',
+                expiresIn: tokens.expiresIn,
+                user,
+                company: {
+                    _id: company.id,
+                    id: company.id,
+                    companyName: company.name || company.companyName,
+                    slug: company.slug,
+                },
+            });
         }
 
-        const tokens = mintTokens(user, company?.id);
+        // Non-production dev/test lookup without exposing other tenants
+        const db = prisma as any;
+        let user: any = null;
+        try {
+            user = await db.user.findFirst({ where: { email: normalizedEmail } });
+        } catch (dbErr: any) {
+            console.warn('[auth/login] Database lookup warning:', dbErr.message);
+        }
+
+        const displayName = user?.name || normalizedEmail.split('@')[0];
+        const company = await resolveUserScopedCompany(db, {
+            userId: user?.id,
+            email: normalizedEmail,
+            displayName,
+            explicitCompanyId: user?.companyId,
+        });
+
+        if (!user) {
+            user = {
+                id: 'creator_usr_' + Date.now(),
+                email: normalizedEmail,
+                name: displayName,
+                role: 'creator',
+                companyId: company.id,
+            };
+        }
+
+        const tokens = mintTokens(user, company.id);
 
         return res.json({
             token: tokens.accessToken,
@@ -96,14 +221,14 @@ router.post('/login', async (req: Request, res: Response) => {
                 email: user.email,
                 name: user.name,
                 role: user.role,
-                companyId: company?.id,
+                companyId: company.id,
             },
-            company: company ? {
+            company: {
                 _id: company.id,
                 id: company.id,
                 companyName: company.name || company.companyName,
                 slug: company.slug,
-            } : null,
+            },
         });
     } catch (err: any) {
         console.error('[auth/login] error:', err);
@@ -114,25 +239,81 @@ router.post('/login', async (req: Request, res: Response) => {
 // POST /api/auth/google
 router.post('/google', async (req: Request, res: Response) => {
     try {
-        const { idToken } = req.body;
-        if (!idToken) {
+        const { idToken } = req.body || {};
+        if (!idToken || typeof idToken !== 'string' || !idToken.trim()) {
             return res.status(400).json({ success: false, error: 'idToken is required' });
         }
 
-        const db = prisma as any;
-        let firstCompany: any = null;
+        // Always verify Google ID token via Google's tokeninfo endpoint before minting a session
+        let verifiedPayload: any = null;
         try {
-            firstCompany = await db.company.findFirst();
+            const verifyRes = await fetch(
+                `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken.trim())}`
+            );
+            if (verifyRes.ok) {
+                verifiedPayload = await verifyRes.json();
+            }
+        } catch (netErr: any) {
+            console.warn('[auth/google] tokeninfo verification error:', netErr.message);
+        }
+
+        if (!verifiedPayload?.email || verifiedPayload?.email_verified === 'false') {
+            return res.status(401).json({
+                success: false,
+                code: 'INVALID_GOOGLE_TOKEN',
+                error: 'Invalid or unverified Google ID token',
+            });
+        }
+
+        const expectedAud = process.env.GOOGLE_CLIENT_ID;
+        if (expectedAud && verifiedPayload.aud && verifiedPayload.aud !== expectedAud) {
+            return res.status(401).json({
+                success: false,
+                code: 'GOOGLE_AUDIENCE_MISMATCH',
+                error: 'Google token audience mismatch',
+            });
+        }
+
+        const normalizedEmail = String(verifiedPayload.email).trim().toLowerCase();
+        const uId = verifiedPayload.sub ? `google_${verifiedPayload.sub}` : `google_${Date.now()}`;
+        const uName = verifiedPayload.name || normalizedEmail.split('@')[0];
+
+        const db = prisma as any;
+        const company = await resolveUserScopedCompany(db, {
+            userId: uId,
+            email: normalizedEmail,
+            displayName: uName,
+        });
+
+        try {
+            await db.user.upsert({
+                where: { email: normalizedEmail },
+                update: {
+                    name: uName,
+                    photoUrl: verifiedPayload.picture,
+                    companyId: company.id,
+                },
+                create: {
+                    id: uId,
+                    email: normalizedEmail,
+                    name: uName,
+                    photoUrl: verifiedPayload.picture,
+                    role: 'creator',
+                    companyId: company.id,
+                },
+            });
         } catch (_) {}
+
         const user = {
-            id: 'google_creator_' + Date.now(),
-            email: 'creator@socialstudio.io',
-            name: 'Creator',
+            id: uId,
+            email: normalizedEmail,
+            name: uName,
             role: 'creator',
-            companyId: firstCompany?.id || 'default_company_id',
+            companyId: company.id,
+            photoUrl: verifiedPayload.picture,
         };
 
-        const tokens = mintTokens(user, firstCompany?.id);
+        const tokens = mintTokens(user, company.id);
 
         return res.json({
             token: tokens.accessToken,
@@ -141,7 +322,7 @@ router.post('/google', async (req: Request, res: Response) => {
             tokenType: 'Bearer',
             expiresIn: tokens.expiresIn,
             user,
-            company: firstCompany ? { _id: firstCompany.id, id: firstCompany.id, companyName: firstCompany.name } : null,
+            company: { _id: company.id, id: company.id, companyName: company.name },
         });
     } catch (err: any) {
         console.error('[auth/google] error:', err);
@@ -231,20 +412,12 @@ router.post(['/oauth/token', '/token'], async (req: Request, res: Response) => {
             const uName = data.user.name || data.user.displayName || (uEmail ? uEmail.split('@')[0] : 'User');
             const coName = data.user.company?.name || `${uName}'s Studio`;
 
-            let company = await db.company.findFirst();
-            if (!company) {
-                company = await db.company.create({
-                    data: {
-                        name: coName,
-                        slug: uName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-studio',
-                    },
-                });
-            } else if (company.name === '180 Social Studio Creator Space' || company.name === 'default_creator_company') {
-                company = await db.company.update({
-                    where: { id: company.id },
-                    data: { name: coName },
-                });
-            }
+            const company = await resolveUserScopedCompany(db, {
+                userId: uId,
+                email: uEmail,
+                displayName: uName,
+                explicitCompanyId: data.user.company?.id || data.user.companyId || data.user.tenantId,
+            });
 
             if (uEmail) {
                 await db.user.upsert({
@@ -346,43 +519,12 @@ router.get('/me', protect, async (req: AuthenticatedRequest, res: Response) => {
         const defaultWorkspaceName = `${displayName}'s Studio`;
 
         let companyId = dbUser?.companyId || req.user?.companyId;
-        let company: any = null;
-        try {
-            if (companyId) {
-                company = await db.company.findUnique({ where: { id: companyId } });
-            }
-            if (!company) {
-                company = await db.company.findFirst();
-            }
-        } catch (dbErr) {
-            console.warn('[auth/me] DB lookup fallback:', dbErr);
-        }
-
-        if (!company) {
-            try {
-                company = await db.company.create({
-                    data: {
-                        id: companyId || undefined,
-                        name: defaultWorkspaceName,
-                        slug: displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-studio',
-                    },
-                });
-            } catch {
-                company = {
-                    id: companyId || 'default_workspace',
-                    name: defaultWorkspaceName,
-                    companyName: defaultWorkspaceName,
-                    slug: 'workspace',
-                };
-            }
-        } else if (company.name === '180 Social Studio Creator Space' || company.name === 'default_creator_company') {
-            try {
-                company = await db.company.update({
-                    where: { id: company.id },
-                    data: { name: defaultWorkspaceName },
-                });
-            } catch (_) {}
-        }
+        const company = await resolveUserScopedCompany(db, {
+            userId,
+            email,
+            displayName,
+            explicitCompanyId: companyId,
+        });
 
         // Upsert user in database if not present
         if (!dbUser && email) {
@@ -418,6 +560,22 @@ router.get('/me', protect, async (req: AuthenticatedRequest, res: Response) => {
             slug: company.slug || 'workspace',
         };
 
+        const billingStatus = await SocialBillingService.getBillingStatus(
+            userObj.id,
+            company.id,
+            email || userObj.email
+        );
+        const isPaid = Boolean(billingStatus.hasActiveSubscription || billingStatus.hasActivePass);
+        const canAccess = Boolean(billingStatus.canAccess);
+        const subscriptionStatus = isPaid
+            ? 'active'
+            : billingStatus.isTrial
+                ? 'trialing'
+                : 'expired';
+        const enabledApps = canAccess
+            ? ['social-media', 'social_media', 'media-editor', 'studio']
+            : [];
+
         return res.json({
             // Nested objects expected by mobile and desktop Flutter app
             user: userObj,
@@ -431,17 +589,21 @@ router.get('/me', protect, async (req: AuthenticatedRequest, res: Response) => {
             companyId: company.id,
             imageUrl: avatarUrl,
 
-            // Entitlements required by Flutter Entitlement model
+            // Live entitlements derived from RDS billing/pass status
             entitlements: {
-                subscriptionStatus: 'active',
-                isPaidPlan: true,
+                subscriptionStatus,
+                isPaidPlan: isPaid,
+                canAccess,
                 availableApps: ['social-media', 'social_media', 'media-editor', 'studio'],
-                enabledApps: ['social-media', 'social_media', 'media-editor', 'studio'],
+                enabledApps,
                 disabledByAdmin: [],
-                socialMedia: true,
-                mediaEditor: true,
-                unlimitedPublishing: true,
+                socialMedia: canAccess,
+                mediaEditor: canAccess,
+                unlimitedPublishing: isPaid,
+                trialDaysRemaining: billingStatus.trialDaysRemaining,
+                passDaysRemaining: billingStatus.passDaysRemaining,
             },
+            billingStatus,
         });
     } catch (err: any) {
         console.error('[auth/me] error:', err);
@@ -496,7 +658,12 @@ router.post('/refresh', async (req: Request, res: Response) => {
                     ],
                 },
             });
-            company = user?.companyId ? await db.company.findUnique({ where: { id: user.companyId } }) : await db.company.findFirst();
+            company = await resolveUserScopedCompany(db, {
+                userId: user?.id || decoded.id,
+                email: user?.email || decoded.email,
+                displayName: user?.name,
+                explicitCompanyId: user?.companyId || decoded.companyId,
+            });
         } catch (_) {}
 
         const tokens = mintTokens(user || { id: decoded.id, email: decoded.email }, company?.id);

@@ -161,31 +161,18 @@ export async function protect(req: AuthenticatedRequest, res: Response, next: Ne
                 if (dbUser?.companyId) {
                     resolvedCompanyId = dbUser.companyId;
                 } else {
-                    const headerCid = (req.headers['x-company-id'] || req.headers['x-workspace-id']) as string | undefined;
-                    if (headerCid && typeof headerCid === 'string' && headerCid.trim().length > 0 && !dbUser) {
-                        const hdrCo = await db.company.findUnique({ where: { id: headerCid.trim() }, select: { id: true } }).catch(() => null);
-                        if (hdrCo?.id) {
-                            resolvedCompanyId = hdrCo.id;
-                        }
-                    }
-
-                    if (!resolvedCompanyId) {
-                        const existingCompany = await db.company.findFirst({ select: { id: true } });
-                        if (existingCompany?.id) {
-                            resolvedCompanyId = existingCompany.id;
-                        } else {
-                            const defaultCo = await db.company.upsert({
-                                where: { id: 'default_creator_company' },
-                                update: {},
-                                create: {
-                                    id: 'default_creator_company',
-                                    name: userEmail ? `${userEmail.split('@')[0]}'s Studio` : 'My Studio',
-                                    slug: 'studio',
-                                },
-                            });
-                            resolvedCompanyId = defaultCo.id;
-                        }
-                    }
+                    const scopedId = `co_${String(userId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}`;
+                    const scopedCo = await db.company.upsert({
+                        where: { id: scopedId },
+                        update: {},
+                        create: {
+                            id: scopedId,
+                            name: userEmail ? `${userEmail.split('@')[0]}'s Studio` : 'My Studio',
+                            slug: `studio-${scopedId.toLowerCase()}`,
+                            subscriptionStatus: 'trial',
+                        },
+                    });
+                    resolvedCompanyId = scopedCo.id;
 
                     if (dbUser && !dbUser.companyId && resolvedCompanyId) {
                         try {

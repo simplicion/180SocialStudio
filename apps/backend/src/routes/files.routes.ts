@@ -13,12 +13,15 @@ if (!fs.existsSync(uploadsDir)) {
 }
 
 function getUploadSigningSecret(): string {
-    return (
+    const secret =
         process.env.FILES_UPLOAD_SIGNING_SECRET ||
         process.env.JWT_SECRET ||
-        process.env.JWT_ACCESS_SECRET ||
-        '180_social_studio_upload_dev_secret'
-    );
+        process.env.JWT_ACCESS_SECRET;
+    if (secret && secret.trim().length > 0) return secret;
+    if (process.env.NODE_ENV === 'production') {
+        throw new Error('FILES_UPLOAD_SIGNING_SECRET or JWT_SECRET must be configured in production.');
+    }
+    return '180_social_studio_upload_dev_secret';
 }
 
 function safeFilename(rawKey: string): string {

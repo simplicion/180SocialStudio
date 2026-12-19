@@ -185,8 +185,12 @@ test('getBillingStatus auto-reconciles pending 180 Pay sessions from server', as
 test('createCheckout converts >= 28 days automatically to $20 monthly plan', async () => {
     const dbStub = stubCompanyDb();
     const origFetch = globalThis.fetch;
+    const origNodeEnv = process.env.NODE_ENV;
+    const origStrict = process.env.STRICT_BILLING_CHECKOUT;
     const origId = process.env['180_CLIENT_ID'];
     const origSecret = process.env['180_CLIENT_SECRET'];
+    process.env.NODE_ENV = 'test';
+    delete process.env.STRICT_BILLING_CHECKOUT;
     delete process.env['180_CLIENT_ID'];
     delete process.env['180_CLIENT_SECRET'];
 
@@ -200,6 +204,8 @@ test('createCheckout converts >= 28 days automatically to $20 monthly plan', asy
         assert.equal(co.amount, 20.0);
     } finally {
         globalThis.fetch = origFetch;
+        process.env.NODE_ENV = origNodeEnv;
+        if (origStrict !== undefined) process.env.STRICT_BILLING_CHECKOUT = origStrict;
         if (origId !== undefined) process.env['180_CLIENT_ID'] = origId;
         if (origSecret !== undefined) process.env['180_CLIENT_SECRET'] = origSecret;
         dbStub.restore();

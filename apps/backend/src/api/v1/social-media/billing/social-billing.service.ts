@@ -55,7 +55,8 @@ export class SocialBillingService {
             } catch (_) {}
         }
 
-        if (!company) {
+        // Never fall back to db.company.findFirst() across tenants when identity is supplied
+        if (!company && !companyId && !userId && !userEmail) {
             try {
                 company = await db.company.findFirst();
             } catch (_) {}
@@ -63,20 +64,28 @@ export class SocialBillingService {
 
         if (!company) {
             try {
-                const idToUse =
+                const scopedId =
                     companyId && companyId !== 'undefined' && companyId !== 'null'
                         ? companyId
-                        : 'default_creator_company';
+                        : userId
+                            ? `co_${String(userId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}`
+                            : 'default_creator_company';
                 company = await db.company.create({
                     data: {
-                        id: idToUse,
+                        id: scopedId,
                         name: userEmail ? `${userEmail.split('@')[0]}'s Studio` : 'My Workspace',
                         slug: `studio-${Date.now()}`,
                         subscriptionStatus: 'trial',
                     },
                 });
             } catch (_) {
-                company = { id: companyId || 'default_creator_company', name: 'My Workspace', metadata: {} };
+                const fallbackId =
+                    companyId && companyId !== 'undefined' && companyId !== 'null'
+                        ? companyId
+                        : userId
+                            ? `co_${String(userId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}`
+                            : 'default_creator_company';
+                company = { id: fallbackId, name: 'My Workspace', metadata: {} };
             }
         }
 
@@ -398,13 +407,26 @@ export class SocialBillingService {
                     console.warn(`[SocialBillingService] 180 Pay session creation returned ${remoteRes.status}: ${errBody}`);
                 }
             } catch (err: any) {
-                console.warn('[SocialBillingService] 180 Pay session creation failed, falling back to local modal:', err.message);
+                console.warn('[SocialBillingService] 180 Pay session creation failed:', err.message);
+                if (process.env.NODE_ENV === 'production' || process.env.STRICT_BILLING_CHECKOUT === 'true') {
+                    throw Object.assign(
+                        new Error(`180 Pay checkout is temporarily unavailable: ${err.message || 'upstream error'}`),
+                        { statusCode: 502, code: 'CHECKOUT_UNAVAILABLE' }
+                    );
+                }
             }
+        }
+
+        if (process.env.NODE_ENV === 'production' || process.env.STRICT_BILLING_CHECKOUT === 'true') {
+            throw Object.assign(
+                new Error('180 Pay checkout is not configured or unavailable on the server.'),
+                { statusCode: 502, code: 'CHECKOUT_UNAVAILABLE' }
+            );
         }
 
         const sessionId = `sub_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
-        // Activate pass only in simulated/dev fallback when 180 Pay is unavailable
+        // Activate pass only in non-production simulated/dev fallback when 180 Pay is unavailable
         const activatedPass = await this.activatePass(userId, resolvedCompanyId, {
             type,
             days,

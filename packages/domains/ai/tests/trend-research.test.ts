@@ -106,10 +106,12 @@ test('platform signal: YouTube via official API, saturation signal, comments, an
 });
 
 test('platform signal: Instagram hashtag media from the injected official-API reader, windowed', async () => {
+    const recentIso = new Date(Date.now() - 4 * 86_400_000).toISOString().slice(0, 10);
+    const oldIso = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
     const out = await runPlatformSignalAgent({ plan, days: 30, deps: {
         instagramHashtagTopMedia: async () => [
-            { permalink: 'https://instagram.com/p/1', caption: 'Creatine changed my 40s\nmore text', timestamp: `${daysAgo(4)}T00:00:00+0000`, likes: 1200, comments: 80 },
-            { permalink: 'https://instagram.com/p/old', caption: 'old', timestamp: `${daysAgo(90)}T00:00:00+0000`, likes: 1, comments: 0 },
+            { permalink: 'https://instagram.com/p/1', caption: 'Creatine changed my 40s\nmore text', timestamp: `${recentIso}T00:00:00+0000`, likes: 1200, comments: 80 },
+            { permalink: 'https://instagram.com/p/old', caption: 'old', timestamp: `${oldIso}T00:00:00+0000`, likes: 1, comments: 0 },
         ],
     } });
     const ig = out.items.filter((i) => i.source === 'instagram');

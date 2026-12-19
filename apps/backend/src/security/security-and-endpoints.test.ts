@@ -14,6 +14,7 @@ import filesRoutes from '../routes/files.routes';
 import socialBillingRoutes from '../api/v1/social-media/billing/social-billing.routes';
 import { requireActiveSubscriptionOrPass } from '../middleware/creator-access-guard';
 import { SocialBillingService } from '../api/v1/social-media/billing/social-billing.service';
+import { sendRouteError } from '../api/v1/social-media/route-errors';
 
 const testJwtSecret = () =>
     process.env.JWT_SECRET || process.env.JWT_ACCESS_SECRET || '180_social_studio_jwt_secret_dev';
@@ -21,21 +22,33 @@ const testJwtSecret = () =>
 let server: http.Server;
 let base = '';
 
-const companyState: any = {
-    id: 'sec_co_1',
-    name: 'Security Test Studio',
-    slug: 'sec-test-studio',
-    subscriptionStatus: 'expired',
-    metadata: {},
-};
+const companies = new Map<string, any>([
+    [
+        'sec_co_1',
+        {
+            id: 'sec_co_1',
+            name: 'Security Test Studio',
+            slug: 'sec-test-studio',
+            subscriptionStatus: 'expired',
+            metadata: {},
+        },
+    ],
+]);
 
-const userState: any = {
-    id: 'sec_user_1',
-    email: 'creator@sec.test',
-    name: 'Sec Creator',
-    role: 'creator',
-    companyId: 'sec_co_1',
-};
+const users = new Map<string, any>([
+    [
+        'creator@sec.test',
+        {
+            id: 'sec_user_1',
+            email: 'creator@sec.test',
+            name: 'Sec Creator',
+            role: 'creator',
+            companyId: 'sec_co_1',
+        },
+    ],
+]);
+
+const companyState: any = companies.get('sec_co_1');
 
 const db = prisma as any;
 const origCompany = db.company;
@@ -43,20 +56,79 @@ const origUser = db.user;
 
 function stubPrisma() {
     db.company = {
-        findUnique: async ({ where }: any) => (where?.id === companyState.id ? companyState : null),
-        findFirst: async () => companyState,
-        upsert: async () => companyState,
-        create: async ({ data }: any) => Object.assign(companyState, data),
-        update: async ({ data }: any) => {
-            if (data.metadata !== undefined) companyState.metadata = data.metadata;
-            if (data.subscriptionStatus !== undefined) companyState.subscriptionStatus = data.subscriptionStatus;
-            return companyState;
+        findUnique: async ({ where }: any) => (where?.id ? companies.get(where.id) || null : null),
+        findFirst: async () => companies.values().next().value || null,
+        upsert: async ({ where, create, update }: any) => {
+            const key = where?.id || create?.id;
+            const existing = key ? companies.get(key) : null;
+            if (existing) {
+                Object.assign(existing, update || {});
+                return existing;
+            }
+            const next = { metadata: {}, ...create };
+            companies.set(next.id, next);
+            return next;
+        },
+        create: async ({ data }: any) => {
+            const id = data?.id || `co_auto_${companies.size + 1}`;
+            const rec = { metadata: {}, ...data, id };
+            companies.set(id, rec);
+            return rec;
+        },
+        update: async ({ where, data }: any) => {
+            const rec = (where?.id ? companies.get(where.id) : companyState) || companyState;
+            if (data.metadata !== undefined) rec.metadata = data.metadata;
+            if (data.subscriptionStatus !== undefined) rec.subscriptionStatus = data.subscriptionStatus;
+            if (data.name !== undefined) rec.name = data.name;
+            return rec;
         },
     };
     db.user = {
-        findFirst: async () => userState,
-        create: async ({ data }: any) => Object.assign(userState, data),
-        update: async ({ data }: any) => Object.assign(userState, data),
+        findFirst: async ({ where }: any) => {
+            if (where?.OR) {
+                for (const cond of where.OR) {
+                    if (cond.email && users.has(String(cond.email).toLowerCase())) {
+                        return users.get(String(cond.email).toLowerCase());
+                    }
+                    if (cond.id) {
+                        for (const u of users.values()) {
+                            if (u.id === cond.id) return u;
+                        }
+                    }
+                }
+                return null;
+            }
+            if (where?.email) return users.get(String(where.email).toLowerCase()) || null;
+            if (where?.id) {
+                for (const u of users.values()) {
+                    if (u.id === where.id) return u;
+                }
+            }
+            return null;
+        },
+        upsert: async ({ where, create, update }: any) => {
+            const email = String(where?.email || create?.email || '').toLowerCase();
+            const existing = email ? users.get(email) : null;
+            if (existing) {
+                Object.assign(existing, update || {});
+                return existing;
+            }
+            const next = { ...create, email };
+            if (email) users.set(email, next);
+            return next;
+        },
+        create: async ({ data }: any) => {
+            const email = String(data?.email || '').toLowerCase();
+            const next = { ...data, ...(email ? { email } : {}) };
+            if (email) users.set(email, next);
+            return next;
+        },
+        update: async ({ where, data }: any) => {
+            const email = where?.email ? String(where.email).toLowerCase() : undefined;
+            const existing = email ? users.get(email) : users.values().next().value;
+            if (existing) Object.assign(existing, data);
+            return existing;
+        },
     };
 }
 
@@ -121,10 +193,43 @@ before(async () => {
 
     const guardedRouter = express.Router();
     guardedRouter.use(requireActiveSubscriptionOrPass);
-    guardedRouter.get('/projects', (_req, res) => res.json({ success: true, projects: [] }));
-    guardedRouter.post('/trend-lab/start', (_req, res) => res.status(202).json({ success: true }));
-    guardedRouter.post('/autopilot/start', (_req, res) => res.status(202).json({ success: true }));
+    for (const prefix of [
+        '/projects',
+        '/saved-banks',
+        '/assets',
+        '/content-calendar',
+        '/posts',
+        '/calendar-pieces',
+        '/accounts',
+        '/brand-voice',
+        '/inbox',
+        '/evergreen',
+        '/engagement',
+        '/manager',
+        '/library',
+    ]) {
+        guardedRouter.get(prefix, (_req, res) => res.json({ success: true, route: prefix }));
+    }
+    guardedRouter.post('/projects/p1/trend-lab/start', (_req, res) => res.status(202).json({ success: true }));
+    guardedRouter.post('/projects/p1/autopilot/start', (_req, res) => res.status(202).json({ success: true }));
+    guardedRouter.post('/projects/p1/creative/concept', (_req, res) => res.status(200).json({ success: true }));
     app.use('/api/v1/social-media', protect, guardedRouter);
+
+    // Mounted protected media-editor & desktop contract routes
+    app.post('/api/v1/media-editor/ai-direct', protect, (_req, res) => res.json({ success: true }));
+    app.get('/api/desktop/devices', protect, (_req, res) => res.json({ success: true, devices: [] }));
+
+    // Route error redaction probe
+    app.get('/__test/redact-ai-error', (_req, res) =>
+        sendRouteError(
+            res,
+            Object.assign(new Error('Incorrect API key provided: sk-proj-secret1234567890abcdef'), {
+                code: 'AI_PROVIDER_ERROR',
+                statusCode: 502,
+            }),
+            'test'
+        )
+    );
 
     server = app.listen(0);
     await new Promise((r) => server.once('listening', r));
@@ -282,4 +387,139 @@ test('security: upload-direct blocks unauthenticated/unsigned PUT and accepts va
     assert.equal(plans.status, 200);
     assert.equal(plans.json.plans.length, 2);
     assert.ok(os.platform().length > 0);
+});
+
+test('security: production /login and /google reject unverified credentials and forged tokens', async () => {
+    const origNodeEnv = process.env.NODE_ENV;
+    const origJwt = process.env.JWT_SECRET;
+    const origRefresh = process.env.JWT_REFRESH_SECRET;
+    const origFetch = globalThis.fetch;
+
+    process.env.NODE_ENV = 'production';
+    process.env.JWT_SECRET = 'prod_sim_secret_key_must_be_set';
+    process.env.JWT_REFRESH_SECRET = 'prod_sim_refresh_key_must_be_set';
+
+    try {
+        // Passwordless /login must be rejected with 400 in production
+        const noPass = await httpCall('POST', '/api/auth/login', {
+            body: { email: 'victim@example.com' },
+        });
+        assert.equal(noPass.status, 400);
+
+        // Wrong credentials / unreachable 180 Core returns 401 in production
+        globalThis.fetch = (async () => new Response('Unauthorized', { status: 401 })) as any;
+        const badCreds = await httpCall('POST', '/api/auth/login', {
+            body: { email: 'victim@example.com', password: 'wrong-password' },
+        });
+        assert.equal(badCreds.status, 401);
+
+        // Forged Google idToken must be rejected with 401
+        const badGoogle = await httpCall('POST', '/api/auth/google', {
+            body: { idToken: 'forged-google-token' },
+        });
+        assert.equal(badGoogle.status, 401);
+        assert.equal(badGoogle.json.code, 'INVALID_GOOGLE_TOKEN');
+
+        // Verified Google token creates isolated user + company (not sec_co_1!)
+        globalThis.fetch = (async () =>
+            new Response(
+                JSON.stringify({
+                    sub: 'google_sub_888',
+                    email: 'fresh.google@example.com',
+                    email_verified: 'true',
+                    name: 'Fresh Google Creator',
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+            )) as any;
+
+        const okGoogle = await httpCall('POST', '/api/auth/google', {
+            body: { idToken: 'valid-google-token' },
+        });
+        assert.equal(okGoogle.status, 200);
+        assert.equal(okGoogle.json.user.email, 'fresh.google@example.com');
+        assert.notEqual(okGoogle.json.company.id, 'sec_co_1');
+    } finally {
+        globalThis.fetch = origFetch;
+        process.env.NODE_ENV = origNodeEnv;
+        process.env.JWT_SECRET = origJwt;
+        process.env.JWT_REFRESH_SECRET = origRefresh;
+    }
+});
+
+test('security: /api/auth/me reflects real unpaid->paid billing and isolates tenants + blocks prod free checkout fallback', async () => {
+    // Isolate a second brand-new tenant userB (has NO active subscription)
+    const userBToken = jwt.sign(
+        { id: 'sec_user_2', email: 'tenantb@sec.test' },
+        testJwtSecret()
+    );
+
+    const meB = await httpCall('GET', '/api/auth/me', {
+        headers: { Authorization: `Bearer ${userBToken}` },
+    });
+    assert.equal(meB.status, 200);
+    assert.notEqual(meB.json.company.id, 'sec_co_1');
+    assert.equal(meB.json.entitlements.isPaidPlan, false);
+    assert.equal(meB.json.entitlements.canAccess, false);
+    assert.equal(meB.json.entitlements.subscriptionStatus, 'expired');
+    assert.deepEqual(meB.json.entitlements.enabledApps, []);
+
+    // Tenant A (sec_co_1 was activated in earlier test) reflects live active entitlement
+    const userAToken = jwt.sign(
+        { id: 'sec_user_1', email: 'creator@sec.test', companyId: 'sec_co_1' },
+        testJwtSecret()
+    );
+    const meA = await httpCall('GET', '/api/auth/me', {
+        headers: { Authorization: `Bearer ${userAToken}` },
+    });
+    assert.equal(meA.status, 200);
+    assert.equal(meA.json.entitlements.isPaidPlan, true);
+    assert.equal(meA.json.entitlements.canAccess, true);
+    assert.equal(meA.json.entitlements.subscriptionStatus, 'active');
+
+    // Full route-group sweep: Tenant B (unpaid) blocked with 403 across all social routes, Tenant A (paid) allowed
+    for (const pathItem of [
+        '/api/v1/social-media/projects',
+        '/api/v1/social-media/saved-banks',
+        '/api/v1/social-media/content-calendar',
+        '/api/v1/social-media/posts',
+        '/api/v1/social-media/calendar-pieces',
+        '/api/v1/social-media/accounts',
+        '/api/v1/social-media/brand-voice',
+        '/api/v1/social-media/inbox',
+        '/api/v1/social-media/evergreen',
+        '/api/v1/social-media/engagement',
+        '/api/v1/social-media/manager',
+        '/api/v1/social-media/library',
+    ]) {
+        const resB = await httpCall('GET', pathItem, { headers: { Authorization: `Bearer ${userBToken}` } });
+        assert.equal(resB.status, 403, `Expected 403 for unpaid tenant on ${pathItem}`);
+        const resA = await httpCall('GET', pathItem, { headers: { Authorization: `Bearer ${userAToken}` } });
+        assert.equal(resA.status, 200, `Expected 200 for paid tenant on ${pathItem}`);
+    }
+
+    // In NODE_ENV=production, createCheckout refuses local_fallback free activation if 180 Pay fails
+    const origNodeEnv = process.env.NODE_ENV;
+    const origId = process.env['180_CLIENT_ID'];
+    const origSecret = process.env['180_CLIENT_SECRET'];
+    process.env.NODE_ENV = 'production';
+    delete process.env['180_CLIENT_ID'];
+    delete process.env['180_CLIENT_SECRET'];
+    try {
+        await assert.rejects(
+            () =>
+                SocialBillingService.createCheckout('sec_user_2', meB.json.company.id, 'tenantb@sec.test', {
+                    type: 'monthly',
+                }),
+            (err: any) => err?.statusCode === 502 && err?.code === 'CHECKOUT_UNAVAILABLE'
+        );
+    } finally {
+        process.env.NODE_ENV = origNodeEnv;
+        process.env['180_CLIENT_ID'] = origId;
+        process.env['180_CLIENT_SECRET'] = origSecret;
+    }
+
+    // Sensitive API key error redaction
+    const redacted = await httpCall('GET', '/__test/redact-ai-error');
+    assert.equal(redacted.status, 502);
+    assert.ok(!redacted.text.includes('sk-proj-secret1234567890abcdef'));
 });
