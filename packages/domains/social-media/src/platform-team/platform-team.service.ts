@@ -27,7 +27,7 @@ import {
 import { defaultLoadBrand } from '../autopilot-calendar.service';
 import { SAFE_ACCOUNT_SELECT, SocialDomainError, requireCompanyId } from '../tenant-scope';
 import { TriageInput, triageComment, triageComments } from './comment-triage';
-import { getRadar, scanRadar, setRadarHandles } from './competitor-radar';
+import { computeRadarBenchmarks, getRadar, scanRadar, setRadarHandles } from './competitor-radar';
 import { MetricsFetcher, rankOwnPosts, refreshProjectPostMetrics, rememberPostPerformance } from './post-metrics';
 
 export interface PlatformTeamDeps {
@@ -278,6 +278,87 @@ export class PlatformTeamService {
 
     scanRadar(platform: CraftPlatform, params: { companyId: string; projectId: string }) {
         return scanRadar({ ...params, projectId: str(params.projectId, 'projectId', 100), platform }, { ...this.metricDeps(), now: this.deps.now });
+    }
+
+    /**
+     * Scans watched competitors when an API scanner is available, computes real average
+     * benchmarks from their posts, and generates 3 counter-scripts grounded in the brand voice.
+     */
+    async analyzeRadarIdeas(platform: CraftPlatform, params: { companyId: string; projectId: string }) {
+        const companyId = requireCompanyId(params.companyId);
+        const projectId = str(params.projectId, 'projectId', 100);
+        let radarState = await getRadar({ companyId, projectId, platform }, { db: this.deps.db });
+        if (!radarState.handles.length) {
+            throw new SocialDomainError('INVALID_INPUT', 400, 'Add at least one competitor handle first.');
+        }
+
+        if (radarState.supported) {
+            try {
+                radarState = await scanRadar(
+                    { companyId, projectId, platform },
+                    { ...this.metricDeps(), now: this.deps.now },
+                );
+            } catch (_) {
+                // Keep stored scan or handles if account reconnect or live rate limit occurs
+            }
+        }
+
+        const benchmarks = computeRadarBenchmarks(radarState.scan, radarState.handles.length);
+        const topPosts: any[] = Array.isArray(radarState.scan?.top) ? radarState.scan.top.slice(0, 8) : [];
+
+        const ai = this.deps.replyAi ?? defaultReplyAi();
+        const llm = await ai.requireLlm(companyId);
+        const brand = await ai.loadBrand(projectId, companyId);
+
+        const evidence = topPosts.length
+            ? topPosts
+                .map(
+                    (p, i) =>
+                        `${i + 1}. @${p.account} (${p.outlierMultiple}x baseline${p.views != null ? `, ${p.views} views` : ''}${p.likes != null ? `, ${p.likes} likes` : ''}): "${p.hook}"`,
+                )
+                .join('\n')
+            : `Watched handles: ${radarState.handles.map((h: string) => '@' + h).join(', ')}`;
+
+        const prompt = [
+            `Generate 3 top viral content ideas and complete ready-to-shoot scripts for ${PLATFORM_CRAFT[platform].label} to outperform these competitors.`,
+            brand.context ? `BRAND:\n${brand.context}` : 'BRAND: (neutral creator channel)',
+            brand.forbiddenWords.length ? `NEVER USE WORDS: ${brand.forbiddenWords.join(', ')}` : '',
+            `COMPETITOR SIGNALS:\n${evidence}`,
+            benchmarks.avgViews != null ? `BENCHMARK AVERAGES FROM SCANNED POSTS: ${benchmarks.avgViews} avg views, ${benchmarks.avgLikes ?? 0} avg likes, ${benchmarks.avgComments ?? 0} avg comments.` : '',
+            'Return ONLY a valid JSON array of exactly 3 objects:',
+            '[{"title":"short catchy title","hook":"opening 2-second hook","script":"full spoken teleprompter script with beat structure","cta":"ending call to action","format":"video","expectedViews":number_or_null,"expectedEngagementRate":"percentage or empty string","whyItBeatsCompetitors":"concise 1-sentence edge"}]',
+        ]
+            .filter(Boolean)
+            .join('\n\n');
+
+        const parsed = ai.parseJson(await ai.generate(llm, prompt, 1400));
+        const rawList = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.ideas) ? parsed.ideas : [];
+        const ideas = rawList
+            .slice(0, 3)
+            .map((item: any, idx: number) => ({
+                id: `comp_idea_${idx + 1}`,
+                title: String(item?.title || `Idea ${idx + 1}`).trim(),
+                hook: String(item?.hook || '').trim(),
+                script: String(item?.script || '').trim(),
+                cta: String(item?.cta || '').trim(),
+                format: String(item?.format || 'video').trim(),
+                expectedViews: typeof item?.expectedViews === 'number' ? Math.round(item.expectedViews) : benchmarks.avgViews,
+                expectedEngagementRate: String(item?.expectedEngagementRate || '').trim(),
+                whyItBeatsCompetitors: String(item?.whyItBeatsCompetitors || '').trim(),
+            }))
+            .filter((x: any) => x.script.length > 0 || x.hook.length > 0);
+
+        if (!ideas.length) {
+            throw new SocialDomainError('AI_BAD_RESPONSE', 502, 'AI returned no usable competitor scripts. Try again.');
+        }
+
+        return {
+            platform,
+            handles: radarState.handles,
+            benchmarks,
+            scan: radarState.scan,
+            ideas,
+        };
     }
 
     // ------------------------------------------------------------------ reply drafts for triaged messages

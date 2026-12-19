@@ -7,6 +7,7 @@ import '../../core/widgets/common.dart';
 import '../../data/models/content_calendar.dart';
 import '../inbox/conversation_screen.dart';
 import '../inbox/inbox_screen.dart';
+import '../info/more_info_screen.dart';
 import '../library/library_screen.dart';
 import '../planner/calendar_detail_screen.dart';
 import '../planner/calendar_generator_screen.dart';
@@ -20,9 +21,9 @@ import '../studio/camera_screen.dart';
 import '../studio/studio_drafts_service.dart';
 import '../studio/studio_screen.dart';
 import '../studio/studio_session_screen.dart';
+import '../workspace/analytics_tab.dart';
 import '../workspace/oauth_callback_screen.dart';
 import '../workspace/project_workspace_screen.dart';
-import '../command_center/platform_command_screen.dart';
 import '../planner/detailed_script_screen.dart';
 import '../planner/planner_providers.dart';
 import '../projects/project_provider.dart';
@@ -59,7 +60,24 @@ List<StatefulShellBranch> shellBranches() => [
 /// Full-screen routes outside the bottom navigation.
 List<RouteBase> extraRoutes() => [
       GoRoute(path: '/settings', builder: (_, _) => SettingsScreen()),
-      GoRoute(path: '/command-center', builder: (_, s) => PlatformCommandScreen(initialPlatform: _q(s, 'platform'))),
+      GoRoute(path: '/more-info', builder: (_, s) => MoreInfoScreen(initialTopicId: _q(s, 'topic'))),
+      GoRoute(
+        path: '/analytics',
+        builder: (_, s) => Consumer(builder: (_, ref, _) {
+          final project = ref.watch(activeProjectProvider).valueOrNull;
+          if (project == null) {
+            return const Scaffold(body: Center(child: Text('Select a project first')));
+          }
+          return Scaffold(
+            appBar: AppBar(title: const Text('Analytics'), centerTitle: false),
+            body: AnalyticsTab(project: project),
+          );
+        }),
+      ),
+      GoRoute(
+        path: '/command-center',
+        redirect: (_, _) => '/analytics',
+      ),
       // Trend Lab: the project comes from ?projectId= (deep links) or the active project.
       GoRoute(
         path: '/trend-lab/create-more',

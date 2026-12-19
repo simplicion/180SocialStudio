@@ -100,8 +100,7 @@ class _ManagerCopilotSheetState extends ConsumerState<ManagerCopilotSheet> {
     final effectiveProjectId = widget.projectId ?? ref.read(activeProjectProvider).valueOrNull?.id;
     try {
       final aiSettings = ref.read(aiSettingsRepositoryProvider).state;
-      final useDirectAi = aiSettings.routingMode == AiRoutingMode.localOnly ||
-          aiSettings.isByokConnected;
+      final useDirectAi = ref.read(aiInferenceRouterProvider).shouldUseDirectLocalOrByok;
       if (useDirectAi) {
         await _replyViaRouter(query, effectiveProjectId);
         return;

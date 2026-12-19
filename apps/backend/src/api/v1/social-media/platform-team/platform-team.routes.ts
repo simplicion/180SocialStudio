@@ -78,6 +78,7 @@ export function createPlatformTeamRouter(getService: () => PlatformTeamService =
     router.get('/radar', handle(({ svc, platform, companyId, req }) => svc.radar(platform, { companyId, projectId: String(req.query.projectId || '') })));
     router.put('/radar', handle(({ svc, platform, companyId, req }) => svc.setRadar(platform, { companyId, projectId: String(req.body?.projectId || ''), handles: req.body?.handles })));
     router.post('/radar/scan', handle(({ svc, platform, companyId, req }) => svc.scanRadar(platform, { companyId, projectId: String(req.body?.projectId || '') })));
+    router.post('/radar/analyze-ideas', handle(({ svc, platform, companyId, req }) => svc.analyzeRadarIdeas(platform, { companyId, projectId: String(req.body?.projectId || '') })));
 
     // AI reply drafts for one triaged inbox conversation (drafts only; sending stays in the inbox).
     router.post('/replies/draft', handle(({ svc, platform, companyId, req }) => svc.draftReplies(platform, { companyId, projectId: String(req.body?.projectId || ''), conversationId: String(req.body?.conversationId || '') })));

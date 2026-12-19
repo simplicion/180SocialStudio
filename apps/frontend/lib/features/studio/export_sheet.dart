@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/native_engine/device_media_handoff_service.dart';
 import '../../core/native_engine/media_engine_service.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
@@ -398,15 +399,31 @@ class _ExportSheetState extends ConsumerState<_ExportSheet> {
                 icon: Icon(Icons.send_rounded),
                 label: Text('Manual publish hub'),
               ),
-              SizedBox(height: 8),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  try {
+                    await DeviceMediaHandoffService.openVideoInExternalApp(
+                      result.outputPath,
+                      preferInstagramEdits: true,
+                      title: 'Open in Instagram Edits',
+                    );
+                  } catch (err) {
+                    if (context.mounted) showError(context, '$err');
+                  }
+                },
+                icon: const Icon(Icons.video_settings_rounded),
+                label: const Text('Open in Instagram Edits'),
+              ),
+              const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: () => SharePlus.instance.share(
                   ShareParams(
                     files: [XFile(result.outputPath, mimeType: 'video/mp4')],
                   ),
                 ),
-                icon: Icon(Icons.ios_share_rounded),
-                label: Text('Share or save'),
+                icon: const Icon(Icons.ios_share_rounded),
+                label: const Text('Share or save'),
               ),
             ],
           ],

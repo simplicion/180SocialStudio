@@ -58,7 +58,7 @@ void main() {
     await tapVisible(tester, find.descendant(of: find.byKey(const Key('workspace-tiles')), matching: find.text('Trend Lab')));
     expect(find.text('Create from Trends'), findsOneWidget);
     expect(find.text('Check My Content'), findsOneWidget);
-    expect(find.text('Draft a post from an idea'), findsOneWidget);
+    expect(find.text('Draft from Idea'), findsOneWidget);
     await tester.tap(find.text('Check My Content'));
     await settle(tester);
     expect(find.text('Score your hook'), findsOneWidget);

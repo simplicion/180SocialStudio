@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+export 'app_components.dart';
+export 'app_decorations.dart';
+export 'app_tokens.dart';
+
 class AppTheme {
   // Global flag to track the current active mode.
   // Updated by ThemeModeNotifier.

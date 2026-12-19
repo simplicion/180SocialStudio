@@ -48,6 +48,19 @@ class AiInferenceRouter {
   final CloudByokClient _byokClient;
   final LocalModelManager _localModels;
 
+  /// True when inference should execute directly through BYOK or installed Local Gemma 4
+  /// instead of relying on the 180 Studio server:
+  /// - Local Only mode
+  /// - Connected BYOK API key (prioritized, with Local fallback on error)
+  /// - No BYOK connected + usable Local Gemma 4 model downloaded (auto-activated)
+  bool get shouldUseDirectLocalOrByok {
+    final s = _settings.state;
+    if (s.routingMode == AiRoutingMode.localOnly) return true;
+    if (s.isByokConnected) return true;
+    return s.routingMode == AiRoutingMode.smartHybrid &&
+        _localModels.state.hasUsableLocalModel;
+  }
+
   Future<AiRoutedResult> complete({
     required String systemPrompt,
     required String userPrompt,
@@ -71,7 +84,7 @@ class AiInferenceRouter {
 
     String? cloudFailureReason;
 
-    // 1. Try user's verified BYOK provider if connected.
+    // 1. Prioritize user's verified BYOK provider whenever connected.
     if (_settings.state.isByokConnected) {
       final cfg = _settings.state.connectedConfig!;
       final token = await _settings.readApiToken();
@@ -96,8 +109,18 @@ class AiInferenceRouter {
           cloudFailureReason = 'BYOK (${cfg.modelId}) failed: $e';
         }
       }
+    } else if (mode == AiRoutingMode.smartHybrid &&
+        _localModels.state.hasUsableLocalModel) {
+      // 2. No BYOK connected + Local Gemma 4 downloaded -> automatically use Local AI!
+      return _runLocal(
+        systemPrompt: systemPrompt,
+        userPrompt: userPrompt,
+        jsonSchema: jsonSchema,
+        temperature: temperature,
+        maxOutputTokens: maxOutputTokens,
+      );
     } else if (studioServerCall != null) {
-      // 2. Otherwise try 180 Studio backend when provided.
+      // 3. Otherwise try 180 Studio backend when available (or in cloudOnly mode).
       try {
         final text = await studioServerCall();
         return AiRoutedResult(

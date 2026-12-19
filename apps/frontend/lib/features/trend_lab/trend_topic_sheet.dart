@@ -54,8 +54,7 @@ class _TrendTopicSheetState extends ConsumerState<TrendTopicSheet> {
     setState(() => _busy = true);
     try {
       final aiSettings = ref.read(aiSettingsRepositoryProvider).state;
-      final useDirectAi = aiSettings.routingMode == AiRoutingMode.localOnly ||
-          aiSettings.isByokConnected;
+      final useDirectAi = ref.read(aiInferenceRouterProvider).shouldUseDirectLocalOrByok;
       String id;
       if (useDirectAi) {
         id = await _generateViaRouter(topic);
@@ -111,26 +110,26 @@ class _TrendTopicSheetState extends ConsumerState<TrendTopicSheet> {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(2)))),
-          const SizedBox(height: 16),
+          const AppSheetGrabHandle(),
+          const SizedBox(height: 14),
           Row(children: [
             Icon(Icons.local_fire_department_rounded, color: AppTheme.accent),
             const SizedBox(width: 8),
-            Text('Create from Trends', style: Theme.of(context).textTheme.titleLarge),
+            Expanded(child: Text('Create from Trends', style: Theme.of(context).textTheme.titleLarge)),
+            const AppInfoButton(topicId: 'trend_lab_research'),
           ]),
-          const SizedBox(height: 6),
-          Text(
-            'Four research agents read what your audience engaged with in the last 30 days, then tell you whether to post about it, how people feel, and the angles you can own.',
-            style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           TextField(
             controller: _topic,
             autofocus: true,
             maxLength: 200,
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _busy ? null : _start(),
-            decoration: fieldDecoration('Topic', hint: 'e.g. creatine for women over 40'),
+            decoration: fieldDecoration(
+              'Topic',
+              hint: 'Search niche or topic',
+              prefix: const Icon(Icons.search_rounded, size: 18),
+            ),
           ),
           Wrap(spacing: 6, runSpacing: 6, children: [
             for (final ex in _examples)

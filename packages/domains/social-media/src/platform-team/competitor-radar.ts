@@ -150,11 +150,38 @@ function radarPlatform(platform: string): (typeof RADAR_PLATFORMS)[number] {
 export async function getRadar(params: { companyId: string; projectId: string; platform: string }, deps: RadarDeps = {}) {
     const companyId = requireCompanyId(params.companyId);
     const db = deps.db ?? getDb();
-    const p = normalizePlatform(params.platform);
-    const supported = !!p && (RADAR_PLATFORMS as readonly string[]).includes(p);
+    const p = normalizePlatform(params.platform) || String(params.platform || '').toLowerCase();
+    const supported = (RADAR_PLATFORMS as readonly string[]).includes(p);
     const settings = asObj((await loadProject(db, params.projectId, companyId)).socialSettings);
-    const radar = asObj(asObj(settings.competitorRadar)[p || params.platform]);
-    return { platform: p || params.platform, supported, handles: Array.isArray(radar.handles) ? radar.handles : [], scan: radar.scan || null, maxHandles: MAX_WATCHED };
+    const radar = asObj(asObj(settings.competitorRadar)[p]);
+    return {
+        platform: p,
+        supported,
+        handles: Array.isArray(radar.handles) ? radar.handles : [],
+        scan: radar.scan || null,
+        maxHandles: MAX_WATCHED,
+    };
+}
+
+export function computeRadarBenchmarks(scan: any, handleCount: number) {
+    const top: RadarPost[] = Array.isArray(scan?.top) ? scan.top : [];
+    const viewsList = top.map((p) => p.views).filter((v): v is number => typeof v === 'number' && v >= 0);
+    const likesList = top.map((p) => p.likes).filter((v): v is number => typeof v === 'number' && v >= 0);
+    const commentsList = top.map((p) => p.comments).filter((v): v is number => typeof v === 'number' && v >= 0);
+    const avg = (arr: number[]) => (arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null);
+    const avgViews = avg(viewsList);
+    const avgLikes = avg(likesList);
+    const avgComments = avg(commentsList);
+    const formulas = Array.isArray(scan?.provenFormulas) ? scan.provenFormulas : [];
+    return {
+        handlesCount: handleCount,
+        scannedPostsCount: top.length,
+        avgViews,
+        avgLikes,
+        avgComments,
+        winningFormula: formulas[0]?.formulaName || null,
+        dataSource: top.length > 0 ? 'scanned_competitors' : 'handles_configured',
+    };
 }
 
 async function saveRadar(db: any, projectId: string, companyId: string, platform: string, patch: Record<string, any>) {
@@ -168,7 +195,7 @@ async function saveRadar(db: any, projectId: string, companyId: string, platform
 export async function setRadarHandles(params: { companyId: string; projectId: string; platform: string; handles: unknown }, deps: RadarDeps = {}) {
     const companyId = requireCompanyId(params.companyId);
     const db = deps.db ?? getDb();
-    const platform = radarPlatform(params.platform);
+    const platform = normalizePlatform(params.platform) || String(params.platform || '').toLowerCase();
     if (!Array.isArray(params.handles)) throw new SocialDomainError('INVALID_INPUT', 400, '"handles" must be a list.');
     const handles = Array.from(new Set(params.handles.map(cleanHandle).map((h) => h.toLowerCase())));
     if (handles.length > MAX_WATCHED) throw new SocialDomainError('INVALID_INPUT', 400, `Watch at most ${MAX_WATCHED} accounts per platform.`);

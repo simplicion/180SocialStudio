@@ -64,19 +64,10 @@ class _TeleprompterSetupSheetState extends ConsumerState<TeleprompterSetupSheet>
 
   bool _createNewFolder = true;
   String? _selectedFolderId;
-  int _selectedColor = 0xFF4F46E5; // Indigo
+  static const int _monochromeFolderColor = 0xFF18181B;
   static const double _speed = 1.2;
   static const double _fontSize = 22.0;
   bool _saving = false;
-
-  static const _palette = [
-    0xFF4F46E5, // Indigo
-    0xFF10B981, // Emerald
-    0xFFF59E0B, // Amber
-    0xFFEC4899, // Pink
-    0xFF06B6D4, // Cyan
-    0xFF8B5CF6, // Purple
-  ];
 
   @override
   void initState() {
@@ -90,7 +81,6 @@ class _TeleprompterSetupSheetState extends ConsumerState<TeleprompterSetupSheet>
     if (widget.initialFolder != null) {
       _createNewFolder = false;
       _selectedFolderId = widget.initialFolder!.id;
-      _selectedColor = widget.initialFolder!.colorValue;
     }
   }
 
@@ -146,7 +136,7 @@ class _TeleprompterSetupSheetState extends ConsumerState<TeleprompterSetupSheet>
 
         final created = await foldersNotifier.createFolder(
           name: folderName,
-          colorValue: _selectedColor,
+          colorValue: _monochromeFolderColor,
         );
         targetFolderId = created.id;
         targetFolderName = created.name;
@@ -218,77 +208,49 @@ class _TeleprompterSetupSheetState extends ConsumerState<TeleprompterSetupSheet>
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
             // Grab handle
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
+            const AppSheetGrabHandle(),
             const SizedBox(height: 16),
 
-            // Header with vibrant icon
             Row(
               children: [
                 Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [AppTheme.primary, AppTheme.accent],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.videocam_rounded, color: Colors.white, size: 22),
+                  width: 40,
+                  height: 40,
+                  decoration: AppDecorations.iconBadge(AppTheme.primary, radius: 12),
+                  child: Icon(Icons.videocam_rounded, color: AppTheme.primary, size: 22),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Text(
-                        'Teleprompter Camera',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.textPrimary,
+                      Flexible(
+                        child: Text(
+                          'Teleprompter Camera',
+                          style: AppTextStyles.sheetTitle(AppTheme.textPrimary),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Shoot takes, scroll script, and save all clips into a Library folder',
-                        style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                      ),
+                      const SizedBox(width: 4),
+                      const AppInfoButton(topicId: 'teleprompter_workflow'),
                     ],
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 20, color: Colors.white60),
+                  icon: Icon(Icons.close_rounded, size: 20, color: AppTheme.textMuted),
                   onPressed: () => Navigator.of(context).pop(),
                 ),
               ],
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             Divider(color: AppTheme.border, height: 1),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
 
-            // ── SECTION 1: Library Folder Destination ──
-            Row(
-              children: [
-                Icon(Icons.folder_special_rounded, color: AppTheme.accent, size: 18),
-                const SizedBox(width: 8),
-                Text(
-                  'Library Folder for Clips',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
-                ),
-              ],
+            AppSectionTitleBar(
+              title: 'Folder',
+              uppercase: false,
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
 
             if (existingFolders.isNotEmpty)
               Padding(
@@ -297,11 +259,14 @@ class _TeleprompterSetupSheetState extends ConsumerState<TeleprompterSetupSheet>
                   children: [
                     Expanded(
                       child: ChoiceChip(
-                        label: const Center(child: Text('Create New Folder')),
+                        label: const Center(
+                          child: Text('New Folder', maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ),
                         selected: _createNewFolder,
-                        onSelected: (val) => setState(() => _createNewFolder = true),
-                        selectedColor: AppTheme.primary.withValues(alpha: 0.25),
+                        onSelected: (_) => setState(() => _createNewFolder = true),
+                        selectedColor: AppTheme.primary.withValues(alpha: 0.2),
                         labelStyle: TextStyle(
+                          fontSize: 13,
                           color: _createNewFolder ? AppTheme.primary : AppTheme.textSecondary,
                           fontWeight: _createNewFolder ? FontWeight.bold : FontWeight.normal,
                         ),
@@ -310,14 +275,17 @@ class _TeleprompterSetupSheetState extends ConsumerState<TeleprompterSetupSheet>
                     const SizedBox(width: 8),
                     Expanded(
                       child: ChoiceChip(
-                        label: const Center(child: Text('Existing Folder')),
+                        label: const Center(
+                          child: Text('Existing Folder', maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ),
                         selected: !_createNewFolder,
-                        onSelected: (val) => setState(() {
+                        onSelected: (_) => setState(() {
                           _createNewFolder = false;
                           _selectedFolderId ??= existingFolders.first.id;
                         }),
-                        selectedColor: AppTheme.primary.withValues(alpha: 0.25),
+                        selectedColor: AppTheme.primary.withValues(alpha: 0.2),
                         labelStyle: TextStyle(
+                          fontSize: 13,
                           color: !_createNewFolder ? AppTheme.primary : AppTheme.textSecondary,
                           fontWeight: !_createNewFolder ? FontWeight.bold : FontWeight.normal,
                         ),
@@ -330,54 +298,24 @@ class _TeleprompterSetupSheetState extends ConsumerState<TeleprompterSetupSheet>
             if (_createNewFolder) ...[
               TextField(
                 controller: _folderNameCtl,
-                style: const TextStyle(fontSize: 14, color: Colors.white),
+                style: TextStyle(fontSize: 14, color: AppTheme.textPrimary),
                 decoration: fieldDecoration(
-                  'Folder name (e.g. YouTube Reel · Hook A)',
+                  'Folder name',
                   prefix: const Icon(Icons.create_new_folder_rounded, size: 18),
                 ),
-              ),
-              const SizedBox(height: 10),
-              // Color selector
-              Row(
-                children: [
-                  Text('Folder Color: ', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-                  const SizedBox(width: 8),
-                  for (final c in _palette)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: GestureDetector(
-                        onTap: () => setState(() => _selectedColor = c),
-                        child: Container(
-                          width: 24,
-                          height: 24,
-                          decoration: BoxDecoration(
-                            color: Color(c),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: _selectedColor == c ? Colors.white : Colors.transparent,
-                              width: 2.5,
-                            ),
-                          ),
-                          child: _selectedColor == c
-                              ? const Icon(Icons.check, size: 14, color: Colors.white)
-                              : null,
-                        ),
-                      ),
-                    ),
-                ],
               ),
             ] else ...[
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 initialValue: _selectedFolderId ?? existingFolders.first.id,
-                decoration: fieldDecoration('Select library folder', prefix: const Icon(Icons.folder_rounded, size: 18)),
+                decoration: fieldDecoration('Select folder', prefix: const Icon(Icons.folder_rounded, size: 18)),
                 dropdownColor: AppTheme.surfaceElevated,
                 items: existingFolders
                     .map((f) => DropdownMenuItem(
                           value: f.id,
                           child: Row(
                             children: [
-                              Icon(Icons.folder_rounded, color: f.color, size: 18),
+                              Icon(Icons.folder_rounded, color: AppTheme.textPrimary, size: 18),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
@@ -402,8 +340,8 @@ class _TeleprompterSetupSheetState extends ConsumerState<TeleprompterSetupSheet>
                 Icon(Icons.description_rounded, color: AppTheme.accent, size: 18),
                 const SizedBox(width: 8),
                 Text(
-                  'Teleprompter Script',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+                  'Script',
+                  style: AppTextStyles.sectionTitle(AppTheme.textPrimary),
                 ),
                 const Spacer(),
                 TextButton.icon(
@@ -422,7 +360,7 @@ class _TeleprompterSetupSheetState extends ConsumerState<TeleprompterSetupSheet>
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       minimumSize: Size.zero,
                     ),
-                    child: const Text('Clear', style: TextStyle(fontSize: 12, color: Colors.white54)),
+                    child: Text('Clear', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
                   ),
               ],
             ),
@@ -430,12 +368,12 @@ class _TeleprompterSetupSheetState extends ConsumerState<TeleprompterSetupSheet>
 
             TextField(
               controller: _scriptCtl,
-              minLines: 5,
+              minLines: 4,
               maxLines: 7,
               onChanged: (_) => setState(() {}),
-              style: const TextStyle(fontSize: 14, height: 1.45, color: Colors.white),
+              style: TextStyle(fontSize: 14, height: 1.45, color: AppTheme.textPrimary),
               decoration: InputDecoration(
-                hintText: 'Paste or write your full teleprompter script here...\n\nWhen you hit Record, this text will smoothly scroll on the camera screen for you to read.',
+                hintText: 'Enter teleprompter script...',
                 hintStyle: TextStyle(color: AppTheme.textMuted, fontSize: 13),
                 filled: true,
                 fillColor: AppTheme.surface,

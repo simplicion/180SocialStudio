@@ -47,5 +47,23 @@ import os
         }
       }
     }
+    if let devRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "DeviceWakelockChannel") {
+      let devChannel = FlutterMethodChannel(
+        name: "com.workspace180.socialmanager/device",
+        binaryMessenger: devRegistrar.messenger()
+      )
+      devChannel.setMethodCallHandler { call, result in
+        if call.method == "setKeepScreenOn" {
+          let args = call.arguments as? [String: Any]
+          let enabled = args?["enabled"] as? Bool ?? false
+          DispatchQueue.main.async {
+            UIApplication.shared.isIdleTimerDisabled = enabled
+            result(true)
+          }
+        } else {
+          result(FlutterMethodNotImplemented)
+        }
+      }
+    }
   }
 }

@@ -98,8 +98,7 @@ class _CreateScriptSheetState extends ConsumerState<CreateScriptSheet> {
       final aiSettings = ref.read(aiSettingsRepositoryProvider).state;
       final isLocalReport = widget.reportId.startsWith('local_trend_');
       final useDirectAi = isLocalReport ||
-          aiSettings.routingMode == AiRoutingMode.localOnly ||
-          aiSettings.isByokConnected;
+          ref.read(aiInferenceRouterProvider).shouldUseDirectLocalOrByok;
       String pieceId;
 
       if (useDirectAi) {

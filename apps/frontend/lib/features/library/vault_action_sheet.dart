@@ -9,25 +9,12 @@ import '../../data/models/vault_item.dart';
 import 'url_media_import_sheet.dart';
 import 'vault_provider.dart';
 
-const List<int> _folderColors = [
-  0xFF4F46E5, // Indigo
-  0xFF10B981, // Emerald
-  0xFFF59E0B, // Amber
-  0xFF06B6D4, // Cyan
-  0xFF8B5CF6, // Purple
-  0xFFEC4899, // Pink
-  0xFFEF4444, // Red
-  0xFF3B82F6, // Blue
-];
-
 void showVaultActionSheet(BuildContext context, WidgetRef ref) {
   showModalBottomSheet(
     context: context,
     useRootNavigator: true,
     backgroundColor: AppTheme.surfaceElevated,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
+    shape: RoundedRectangleBorder(borderRadius: AppRadius.sheetTop),
     builder: (ctx) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
@@ -42,18 +29,13 @@ void showVaultActionSheet(BuildContext context, WidgetRef ref) {
                   Container(
                     width: 32,
                     height: 32,
-                    decoration: BoxDecoration(
-                      color: AppTheme.primary.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                    decoration: AppDecorations.iconBadge(AppTheme.primary, radius: 8),
                     child: Icon(Icons.add_to_photos_rounded, color: AppTheme.primary, size: 18),
                   ),
                   const SizedBox(width: 12),
                   Text(
-                    'Add to Library Vault',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
+                    'Add to Library',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
@@ -61,9 +43,9 @@ void showVaultActionSheet(BuildContext context, WidgetRef ref) {
             const Divider(height: 16),
             _ActionTile(
               icon: Icons.create_new_folder_rounded,
-              color: const Color(0xFF4F46E5),
+              color: AppTheme.textPrimary,
               title: 'New Folder',
-              subtitle: 'Create a categorized collection for clips, notes & scripts',
+              subtitle: 'Group clips & scripts',
               onTap: () {
                 Navigator.pop(ctx);
                 showCreateFolderDialog(context, ref);
@@ -71,9 +53,9 @@ void showVaultActionSheet(BuildContext context, WidgetRef ref) {
             ),
             _ActionTile(
               icon: Icons.video_library_rounded,
-              color: const Color(0xFF10B981),
+              color: AppTheme.success,
               title: 'Import Videos & Photos',
-              subtitle: 'Add raw footage and images directly from your device',
+              subtitle: 'Select media from device',
               onTap: () {
                 Navigator.pop(ctx);
                 _pickMediaFiles(context, ref);
@@ -81,9 +63,9 @@ void showVaultActionSheet(BuildContext context, WidgetRef ref) {
             ),
             _ActionTile(
               icon: Icons.link_rounded,
-              color: const Color(0xFF8B5CF6),
-              title: 'Import from Link (YouTube, IG, TikTok)',
-              subtitle: 'Download video or extract voice audio directly from web URLs',
+              color: AppTheme.accent,
+              title: 'Import from URL',
+              subtitle: 'Download video or audio',
               onTap: () {
                 Navigator.pop(ctx);
                 showUrlMediaImportSheet(context, ref);
@@ -91,9 +73,9 @@ void showVaultActionSheet(BuildContext context, WidgetRef ref) {
             ),
             _ActionTile(
               icon: Icons.edit_note_rounded,
-              color: const Color(0xFFF59E0B),
-              title: 'Create Note, Hook or Script',
-              subtitle: 'Store viral hooks, hashtag banks, keywords and voiceover scripts',
+              color: AppTheme.warning,
+              title: 'New Note or Script',
+              subtitle: 'Hooks, hashtags & scripts',
               onTap: () {
                 Navigator.pop(ctx);
                 showCreateNoteDialog(context, ref);
@@ -101,9 +83,9 @@ void showVaultActionSheet(BuildContext context, WidgetRef ref) {
             ),
             _ActionTile(
               icon: Icons.description_rounded,
-              color: const Color(0xFF06B6D4),
-              title: 'Import Document (PDF / TXT)',
-              subtitle: 'Attach project briefs, shoot lists and creative guidelines',
+              color: AppTheme.primary,
+              title: 'Import Document',
+              subtitle: 'PDF, TXT & briefs',
               onTap: () {
                 Navigator.pop(ctx);
                 _pickDocuments(context, ref);
@@ -137,11 +119,7 @@ class _ActionTile extends StatelessWidget {
       leading: Container(
         width: 42,
         height: 42,
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color.withValues(alpha: 0.3)),
-        ),
+        decoration: AppDecorations.iconBadge(color, radius: 10),
         child: Icon(icon, color: color, size: 22),
       ),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
@@ -181,7 +159,7 @@ Future<void> _pickMediaFiles(BuildContext context, WidgetRef ref) async {
     }
 
     if (context.mounted) {
-      showSuccess(context, 'Imported $addedCount media file${addedCount > 1 ? 's' : ''} to Vault');
+      showSuccess(context, 'Imported $addedCount media file${addedCount > 1 ? 's' : ''}');
     }
   } catch (e) {
     if (context.mounted) showError(context, 'Failed to import media: $e');
@@ -228,17 +206,21 @@ Future<void> _pickDocuments(BuildContext context, WidgetRef ref) async {
 Future<void> showCreateFolderDialog(BuildContext context, WidgetRef ref, {VaultFolder? existing}) async {
   final isEdit = existing != null;
   final nameController = TextEditingController(text: existing?.name ?? '');
-  var selectedColor = existing?.colorValue ?? _folderColors.first;
+  const monochromeColor = 0xFF18181B;
 
   final created = await AppBottomSheet.show<bool>(
     context: context,
-    title: isEdit ? 'Edit Folder' : 'New Folder',
-    icon: Icon(isEdit ? Icons.edit_rounded : Icons.create_new_folder_rounded, color: AppTheme.primary, size: 22),
+    title: isEdit ? 'Rename Folder' : 'New Folder',
+    icon: Icon(
+      isEdit ? Icons.edit_rounded : Icons.create_new_folder_rounded,
+      color: AppTheme.textPrimary,
+      size: 22,
+    ),
     actions: [
       OutlinedButton(
         style: OutlinedButton.styleFrom(
           side: BorderSide(color: AppTheme.border),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: AppRadius.smAll),
         ),
         onPressed: () => Navigator.pop(context, false),
         child: const Text('Cancel'),
@@ -248,7 +230,7 @@ Future<void> showCreateFolderDialog(BuildContext context, WidgetRef ref, {VaultF
         style: ElevatedButton.styleFrom(
           backgroundColor: AppTheme.primary,
           foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: AppRadius.smAll),
         ),
         onPressed: () {
           if (nameController.text.trim().isEmpty) return;
@@ -257,49 +239,16 @@ Future<void> showCreateFolderDialog(BuildContext context, WidgetRef ref, {VaultF
         child: Text(isEdit ? 'Save' : 'Create'),
       ),
     ],
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: nameController,
-            autofocus: true,
-            decoration: fieldDecoration('Folder Name', hint: 'e.g. October Reels, Product Launch'),
-          ),
-          const SizedBox(height: 16),
-          Text('Folder Accent Color', style: Theme.of(ctx).textTheme.labelMedium),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _folderColors.map((c) {
-              final isSelected = selectedColor == c;
-              return GestureDetector(
-                onTap: () => setState(() => selectedColor = c),
-                child: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: Color(c),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isSelected ? Colors.white : Colors.transparent,
-                      width: 2.5,
-                    ),
-                    boxShadow: isSelected
-                        ? [BoxShadow(color: Color(c).withValues(alpha: 0.5), blurRadius: 6)]
-                        : null,
-                  ),
-                  child: isSelected
-                      ? const Icon(Icons.check, size: 16, color: Colors.white)
-                      : null,
-                ),
-              );
-            }).toList(),
-          ),
-        ],
-      ),
+    builder: (ctx) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: nameController,
+          autofocus: true,
+          decoration: fieldDecoration('Folder Name', hint: 'Folder name'),
+        ),
+      ],
     ),
   );
 
@@ -309,14 +258,14 @@ Future<void> showCreateFolderDialog(BuildContext context, WidgetRef ref, {VaultF
       await ref.read(vaultFoldersProvider.notifier).renameFolder(
             existing.id,
             name,
-            colorValue: selectedColor,
+            colorValue: monochromeColor,
           );
       if (context.mounted) showSuccess(context, 'Folder updated');
     } else {
       final activeFolderId = ref.read(activeFolderIdProvider);
       await ref.read(vaultFoldersProvider.notifier).createFolder(
             name: name,
-            colorValue: selectedColor,
+            colorValue: monochromeColor,
             parentId: activeFolderId,
           );
       if (context.mounted) showSuccess(context, 'Folder "$name" created');
@@ -339,7 +288,7 @@ Future<void> showCreateNoteDialog(BuildContext context, WidgetRef ref, {VaultIte
       OutlinedButton(
         style: OutlinedButton.styleFrom(
           side: BorderSide(color: AppTheme.border),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: AppRadius.smAll),
         ),
         onPressed: () => Navigator.pop(context, false),
         child: const Text('Cancel'),
@@ -349,7 +298,7 @@ Future<void> showCreateNoteDialog(BuildContext context, WidgetRef ref, {VaultIte
         style: ElevatedButton.styleFrom(
           backgroundColor: AppTheme.primary,
           foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: AppRadius.smAll),
         ),
         onPressed: () {
           if (titleController.text.trim().isEmpty && contentController.text.trim().isEmpty) return;
@@ -390,7 +339,7 @@ Future<void> showCreateNoteDialog(BuildContext context, WidgetRef ref, {VaultIte
           const SizedBox(height: 14),
           TextField(
             controller: titleController,
-            decoration: fieldDecoration('Title', hint: 'e.g. 3-Sec Pattern Interrupt, Core Hashtags'),
+            decoration: fieldDecoration('Title', hint: 'Title'),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -399,14 +348,14 @@ Future<void> showCreateNoteDialog(BuildContext context, WidgetRef ref, {VaultIte
             decoration: fieldDecoration(
               'Content / Script / Hooks',
               hint: selectedCategory == VaultNoteCategory.hashtag
-                  ? '#reels #growth #contentcreator'
-                  : 'Write hook ideas, keywords, or full video outline here...',
+                  ? '#reels #growth #creator'
+                  : 'Enter hooks, keywords, or script...',
             ),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: tagsController,
-            decoration: fieldDecoration('Tags (comma-separated)', hint: 'viral, instagram, q4'),
+            decoration: fieldDecoration('Tags (comma-separated)', hint: 'tags'),
           ),
         ],
       ),

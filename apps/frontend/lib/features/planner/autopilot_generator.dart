@@ -206,9 +206,7 @@ class _AutopilotGeneratorState extends ConsumerState<AutopilotGenerator> {
     }
     setState(() => _starting = true);
     try {
-      final aiSettings = ref.read(aiSettingsRepositoryProvider).state;
-      final useDirectAi = aiSettings.routingMode == AiRoutingMode.localOnly ||
-          aiSettings.isByokConnected;
+      final useDirectAi = ref.read(aiInferenceRouterProvider).shouldUseDirectLocalOrByok;
       if (useDirectAi) {
         await _generateLocalSprint();
         return;

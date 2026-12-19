@@ -87,10 +87,17 @@ PreferredSizeWidget workspaceAppBar(BuildContext context, WidgetRef ref, {List<W
         },
       ),
       IconButton(
-        icon: Icon(Icons.radar_rounded, color: AppTheme.accent),
-        tooltip: 'Command Center',
+        icon: Icon(Icons.insights_rounded, color: AppTheme.accent),
+        tooltip: 'Analytics',
         visualDensity: VisualDensity.compact,
-        onPressed: () => context.push('/command-center'),
+        onPressed: () {
+          final p = ref.read(activeProjectProvider).valueOrNull;
+          if (p != null) {
+            context.push('/projects/${p.id}/analytics');
+          } else {
+            context.push('/analytics');
+          }
+        },
       ),
       SyncIndicator(),
       IconButton(
@@ -839,34 +846,18 @@ class _Overview extends ConsumerWidget {
 
     final bool hasChannels = accounts.isNotEmpty;
     final isConsistent = scheduledWeek > 0 || postedMonth > 0;
-    final growthStatus = !hasChannels
-        ? 'Channels needed'
+    final statusBadge = !hasChannels
+        ? 'No channels'
         : isConsistent
-            ? 'Active & Consistent'
-            : 'Pacing needed';
-
-    final String presenceText;
-    if (!hasChannels) {
-      presenceText = '• Multi-channel Presence: No channels linked yet for ${project.name}. Connect your accounts in Channels to enable automated scheduling, audience reach, and cross-channel growth tracking.';
-    } else {
-      final accountNames = accounts.map((a) => a.platform.label).toSet().join(', ');
-      presenceText = '• Multi-channel Presence: Analyzing your linked ${project.name} channels ($accountNames). Overall publishing cadence is active with $scheduledWeek posts queued this week.';
-    }
+            ? 'Active'
+            : 'Idle';
 
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppTheme.primary.withValues(alpha: 0.12),
-            AppTheme.accent.withValues(alpha: 0.08),
-            AppTheme.surfaceElevated,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.primary.withValues(alpha: 0.3)),
+      decoration: AppDecorations.card(
+        color: AppTheme.surfaceElevated,
+        borderColor: AppTheme.primary.withValues(alpha: 0.3),
+        radius: AppRadius.md,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -875,54 +866,34 @@ class _Overview extends ConsumerWidget {
             children: [
               Container(
                 padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppTheme.primary.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(8),
-                ),
+                decoration: AppDecorations.iconBadge(AppTheme.primary, radius: 8),
                 child: Icon(Icons.auto_awesome_rounded, color: AppTheme.accent, size: 16),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '180 Manager AI · Social Growth Pulse',
+                  '180 Manager AI',
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.textPrimary),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: (!hasChannels
-                          ? AppTheme.warning
-                          : isConsistent
-                              ? AppTheme.success
-                              : AppTheme.accentBlue)
-                      .withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  growthStatus,
-                  style: TextStyle(
-                    color: !hasChannels
-                        ? AppTheme.warning
-                        : isConsistent
-                            ? AppTheme.success
-                            : AppTheme.accentBlue,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+              const AppInfoButton(topicId: 'home_overview'),
+              const SizedBox(width: 6),
+              AppStatPill(
+                label: statusBadge,
+                color: !hasChannels
+                    ? AppTheme.warning
+                    : isConsistent
+                        ? AppTheme.success
+                        : AppTheme.accentBlue,
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(
-            (postedMonth == 0 && scheduledWeek == 0)
-                ? '$presenceText\n'
-                    '• Workspace Status: No posts scheduled or published yet.\n'
-                    '• Next Step: Generate a sprint in Planner or research a niche topic in Trend Lab.'
-                : '$presenceText\n'
-                    '• Activity: $postedMonth published this month · $scheduledWeek scheduled this week.',
-            style: TextStyle(fontSize: 12, height: 1.45, color: AppTheme.textSecondary),
+            hasChannels
+                ? '${accounts.length} channel(s) · $postedMonth published · $scheduledWeek queued this week'
+                : 'Tap Ask AI or connect a channel to start publishing.',
+            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
           ),
         ],
       ),

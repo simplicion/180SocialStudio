@@ -142,7 +142,10 @@ test('radar: handles are validated, stored per project; unsupported platforms sa
     const db = metricsDb([], store);
     const saved = await setRadarHandles({ companyId: 'c1', projectId: 'p1', platform: 'instagram', handles: ['@Rival', 'rival', 'other'] }, { db });
     assert.deepEqual(saved.handles, ['rival', 'other']);
-    await assert.rejects(setRadarHandles({ companyId: 'c1', projectId: 'p1', platform: 'linkedin', handles: ['x'] }, { db }), (e: any) => e.code === 'COMPETITOR_API_UNAVAILABLE');
+    const liSaved = await setRadarHandles({ companyId: 'c1', projectId: 'p1', platform: 'linkedin', handles: ['x'] }, { db });
+    assert.deepEqual(liSaved.handles, ['x']);
+    assert.equal(liSaved.supported, false);
+    await assert.rejects(scanRadar({ companyId: 'c1', projectId: 'p1', platform: 'linkedin' }, { db }), (e: any) => e.code === 'COMPETITOR_API_UNAVAILABLE');
     await assert.rejects(setRadarHandles({ companyId: 'c2', projectId: 'p1', platform: 'instagram', handles: ['x'] }, { db }), (e: any) => e.statusCode === 404);
     assert.equal((await getRadar({ companyId: 'c1', projectId: 'p1', platform: 'facebook' }, { db })).supported, false);
 });

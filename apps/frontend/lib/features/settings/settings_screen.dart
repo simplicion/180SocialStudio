@@ -555,11 +555,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Execution Priority & Fallback',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Execution Priority & Fallback',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+              ),
+              const AppInfoButton(topicId: 'hybrid_ai'),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () => context.push('/more-info'),
+                icon: const Icon(Icons.menu_book_rounded, size: 15),
+                label: const Text('More Info', style: TextStyle(fontSize: 12)),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           SegmentedButton<AiRoutingMode>(
             key: const Key('settings.ai.routingMode'),
             showSelectedIcon: false,
@@ -582,11 +598,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            aiState.routingMode == AiRoutingMode.smartHybrid
-                ? 'Uses your verified Cloud AI / 180 Cloud first, and automatically switches to Local Gemma 4 if offline or failing.'
-                : aiState.routingMode == AiRoutingMode.localOnly
-                    ? 'Runs 100% locally on your phone using Gemma 4 with zero cloud API calls.'
-                    : 'Uses Cloud AI only (disables local Gemma 4 fallback).',
+            aiState.routingMode == AiRoutingMode.localOnly
+                ? 'Active: Local Gemma 4 (Offline)'
+                : aiState.isByokConnected
+                    ? 'Active: Connected BYOK Cloud -> Local Gemma 4 fallback'
+                    : localState.hasUsableLocalModel
+                        ? 'Auto-active: Local Gemma 4 (Connect BYOK anytime to prioritize Cloud)'
+                        : 'Uses Cloud AI or Local Gemma 4 once downloaded.',
             style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
           ),
           const Divider(height: 24),

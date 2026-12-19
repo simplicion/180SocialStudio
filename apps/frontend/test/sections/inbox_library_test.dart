@@ -90,15 +90,15 @@ void main() {
   group('Library Vault', () {
     appTest('vault is clean and empty when no items or folders are created', (tester) async {
       await pumpApp(tester, seededBackend(), location: '/library');
-      expect(find.text('Vault is empty'), findsOneWidget);
+      expect(find.text('Library is empty'), findsOneWidget);
       expect(find.text('Viral Reels & Shorts'), findsNothing);
       expect(find.text('High-Converting Hooks'), findsNothing);
       expect(find.text('B-Roll & Product Takes'), findsNothing);
       expect(find.text('3-Sec Curiosity Pattern Interrupt'), findsNothing);
-      expect(find.text('Add to Vault'), findsWidgets);
+      expect(find.text('Add'), findsWidgets);
     });
 
-    appTest('tapping a folder navigates inside it with breadcrumb', (tester) async {
+    appTest('tapping a folder opens full-screen folder view without Vault Root', (tester) async {
       final h = await pumpApp(tester, seededBackend(), location: '/library');
       final folder = await h.container.read(vaultFoldersProvider.notifier).createFolder(name: 'Reels Collection');
       await h.container.read(vaultItemsProvider.notifier).addItem(
@@ -112,7 +112,7 @@ void main() {
       expect(find.text('Reels Collection'), findsOneWidget);
       await tester.tap(find.text('Reels Collection'));
       await settle(tester);
-      expect(find.text('Vault Root'), findsOneWidget);
+      expect(find.text('Vault Root'), findsNothing);
       expect(find.text('Product Teaser Script'), findsOneWidget);
     });
 
@@ -132,8 +132,8 @@ void main() {
       expect(find.text('Curiosity Pattern Interrupt'), findsOneWidget);
       expect(find.text('B-Roll Clip 1'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Notes & Hooks'));
-      await tester.tap(find.text('Notes & Hooks'));
+      await tester.ensureVisible(find.text('Scripts'));
+      await tester.tap(find.text('Scripts'));
       await settle(tester);
       expect(find.text('Curiosity Pattern Interrupt'), findsOneWidget);
       expect(find.text('B-Roll Clip 1'), findsNothing);
@@ -155,8 +155,8 @@ void main() {
             noteContent: 'High converting copy hook',
           );
       await settle(tester);
-      expect(find.byTooltip('Copy Note Content'), findsWidgets);
-      await tester.tap(find.byTooltip('Copy Note Content').first, warnIfMissed: false);
+      expect(find.byTooltip('Copy'), findsWidgets);
+      await tester.tap(find.byTooltip('Copy').first, warnIfMissed: false);
       await settle(tester);
       expect(copiedText, 'High converting copy hook');
     });

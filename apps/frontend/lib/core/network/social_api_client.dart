@@ -319,6 +319,11 @@ class SocialApi {
           body: {'projectId': projectId},
           timeout: AppConfig.aiReceiveTimeout))['data']);
 
+  Future<Json> analyzeRadarIdeas(String platform, String projectId) async => jMap((await _api.post(
+          '$base/platform-team/$platform/radar/analyze-ideas',
+          body: {'projectId': projectId},
+          timeout: AppConfig.aiReceiveTimeout))['data']);
+
   /// AI reply drafts for one triaged inbox conversation. Drafts only; nothing is sent.
   Future<Json> draftReplies(String platform, String projectId, String conversationId) async => jMap((await _api.post(
           '$base/platform-team/$platform/replies/draft',

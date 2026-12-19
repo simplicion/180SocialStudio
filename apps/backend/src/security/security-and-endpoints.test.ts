@@ -523,3 +523,56 @@ test('security: /api/auth/me reflects real unpaid->paid billing and isolates ten
     assert.equal(redacted.status, 502);
     assert.ok(!redacted.text.includes('sk-proj-secret1234567890abcdef'));
 });
+
+test('competitor radar analyzer computes real benchmarks and returns 3 scripts across platforms', async () => {
+    const { PlatformTeamService } = await import('../api/v1/social-media/../../../node_modules/@workspace/social-media/src/index'.replace(
+        '/api/v1/social-media/../../../node_modules/@workspace/social-media/src/index',
+        ''
+    )).catch(async () => await import('@workspace/social-media'));
+    const svc = new PlatformTeamService({
+        db: {
+            project: {
+                findFirst: async () => ({
+                    id: 'p_rad_1',
+                    companyId: 'sec_co_1',
+                    socialSettings: {
+                        competitorRadar: {
+                            instagram: {
+                                handles: ['rival_one'],
+                                scan: {
+                                    top: [
+                                        { account: 'rival_one', hook: 'Hook A', outlierMultiple: 4.2, views: 20000, likes: 1000, comments: 50 },
+                                        { account: 'rival_one', hook: 'Hook B', outlierMultiple: 2.0, views: 10000, likes: 400, comments: 20 },
+                                    ],
+                                    provenFormulas: [{ formulaName: 'Nobody Tells You', count: 1 }],
+                                },
+                            },
+                        },
+                    },
+                }),
+                updateMany: async () => ({ count: 1 }),
+            },
+            socialAccount: {
+                findFirst: async () => null,
+            },
+        },
+        replyAi: {
+            requireLlm: async () => ({ generate: async () => '' }),
+            loadBrand: async () => ({ context: 'Brand Voice', forbiddenWords: [] }),
+            findForbidden: () => [],
+            generate: async () =>
+                JSON.stringify([
+                    { title: 'Idea 1', hook: 'Hook 1', script: 'Full script 1', cta: 'Follow', expectedViews: 16000 },
+                    { title: 'Idea 2', hook: 'Hook 2', script: 'Full script 2', cta: 'Save', expectedViews: 17000 },
+                    { title: 'Idea 3', hook: 'Hook 3', script: 'Full script 3', cta: 'Share', expectedViews: 18000 },
+                ]),
+            parseJson: (s: string) => JSON.parse(s),
+        } as any,
+    });
+
+    const out = await svc.analyzeRadarIdeas('instagram', { companyId: 'sec_co_1', projectId: 'p_rad_1' });
+    assert.equal(out.benchmarks.avgViews, 15000);
+    assert.equal(out.benchmarks.avgLikes, 700);
+    assert.equal(out.ideas.length, 3);
+    assert.equal(out.ideas[0].title, 'Idea 1');
+});

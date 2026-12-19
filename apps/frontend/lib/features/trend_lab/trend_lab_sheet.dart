@@ -24,46 +24,46 @@ class TrendLabSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        padding: AppSpacing.sheetPadding,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(2)))),
-          const SizedBox(height: 16),
+          const AppSheetGrabHandle(),
+          const SizedBox(height: 14),
           Row(children: [
             Icon(Icons.local_fire_department_rounded, color: AppTheme.accent),
             const SizedBox(width: 8),
             Text('Trend Lab', style: Theme.of(context).textTheme.titleLarge),
+            const Spacer(),
+            const AppInfoButton(topicId: 'trend_lab_research'),
           ]),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           _BigCard(
             icon: Icons.travel_explore_rounded,
             color: AppTheme.accent,
             title: 'Create from Trends',
-            subtitle: 'Research what your audience engaged with in the last 30 days, see if it is worth posting, then turn it into a script.',
+            topicId: 'trend_lab_research',
             onTap: () {
               Navigator.of(context).pop();
               showTrendTopicSheet(context, projectId: projectId);
             },
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _BigCard(
             icon: Icons.fact_check_rounded,
             color: AppTheme.accentBlue,
             title: 'Check My Content',
-            subtitle: 'Score a hook, see how your audience would react, check a caption or script, and audit your profile.',
+            topicId: 'trend_lab_checks',
             onTap: () {
               final router = GoRouter.of(context);
               Navigator.of(context).pop();
               router.push('/trend-lab/check?projectId=$projectId');
             },
           ),
-          const SizedBox(height: 16),
-          Text('More ways to create', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.textMuted)),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.edit_note_rounded, color: AppTheme.accent),
-            title: const Text('Draft a post from an idea'),
-            subtitle: const Text('Or repurpose a transcript, article or newsletter'),
-            trailing: Icon(Icons.chevron_right_rounded, color: AppTheme.textMuted),
+          const SizedBox(height: 10),
+          _BigCard(
+            icon: Icons.edit_note_rounded,
+            color: AppTheme.success,
+            title: 'Draft from Idea',
+            topicId: 'draft_from_idea',
             onTap: () {
               final router = GoRouter.of(context);
               Navigator.of(context).pop();
@@ -77,33 +77,45 @@ class TrendLabSheet extends StatelessWidget {
 }
 
 class _BigCard extends StatelessWidget {
-  const _BigCard({required this.icon, required this.color, required this.title, required this.subtitle, required this.onTap});
+  const _BigCard({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.topicId,
+    required this.onTap,
+  });
+
   final IconData icon;
   final Color color;
   final String title;
-  final String subtitle;
+  final String topicId;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => Material(
         color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.mdAll,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: AppRadius.mdAll,
           onTap: onTap,
           child: Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: color.withValues(alpha: 0.4))),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            decoration: AppDecorations.card(
+              color: Colors.transparent,
+              borderColor: color.withValues(alpha: 0.4),
+              radius: AppRadius.md,
+            ),
             child: Row(children: [
-              Icon(icon, color: color, size: 32),
-              const SizedBox(width: 14),
+              Icon(icon, color: color, size: 26),
+              const SizedBox(width: 12),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 4),
-                  Text(subtitle, style: TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
-                ]),
+                child: Text(
+                  title,
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
               ),
+              AppInfoButton(topicId: topicId),
+              const SizedBox(width: 4),
               Icon(Icons.chevron_right_rounded, color: AppTheme.textMuted),
             ]),
           ),

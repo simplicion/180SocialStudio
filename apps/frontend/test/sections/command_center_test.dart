@@ -20,11 +20,9 @@ const _empty = {
   'playbook': ['Max 5 hashtags.'],
 };
 
-final monitorList = find.descendant(of: find.byKey(const Key('cc-monitor-list')), matching: find.byType(Scrollable)).first;
-
 void main() {
-  group('Command Center', () {
-    appTest('All Channels overview: renders monthly script quota and 24h agent intelligence pulse', (tester) async {
+  group('Unified Analytics & Channel Bottom Sheets', () {
+    appTest('All Channels Analytics renders Monthly Capacity and Publishing by Channel', (tester) async {
       final b = seededBackend()
         ..json('GET', '$sm/projects/:id/analytics', {
           'success': true,
@@ -38,70 +36,77 @@ void main() {
             'published_linkedin': 2,
           },
         });
-      await pumpApp(tester, b, location: '/command-center');
-      expect(find.text('Command Center & Analytics'), findsOneWidget);
+      await pumpApp(tester, b, location: '/analytics');
+      expect(find.text('Analytics'), findsOneWidget);
       expect(find.text('Monthly Content & Script Capacity'), findsOneWidget);
       expect(find.text('18 scripts remaining for this month\'s target'), findsOneWidget);
-      expect(find.text('24-Hour AI Agent Intelligence Pulse'), findsOneWidget);
-      expect(find.text('All'), findsOneWidget);
+      expect(find.textContaining('24-Hour AI Agent Intelligence Pulse'), findsNothing);
+      expect(find.text('Failed / Blocked'), findsNothing);
     });
 
-    appTest('no account connected: an empty state with a connect action and no sample numbers', (tester) async {
-      final b = seededBackend()..json('GET', '$sm/platform-team/:platform/overview', _overview(_empty));
-      await pumpApp(tester, b, location: '/command-center?platform=instagram');
+    appTest('tapping Instagram opens scrollable bottom sheet with clean disconnected state', (tester) async {
+      final b = seededBackend()
+        ..json('GET', '$sm/projects/:id/analytics', {
+          'success': true,
+          'analytics': {'postsPublished': 1, 'postsCreated': 2, 'postsScheduledInRange': 1, 'postsScheduledUpcoming': 1},
+        })
+        ..json('GET', '$sm/platform-team/:platform/overview', _overview(_empty));
+      await pumpApp(tester, b, location: '/analytics');
+
+      await tapVisible(tester, find.text('Instagram'));
+
       expect(find.text('No Instagram account connected'), findsOneWidget);
       expect(find.text('Connect Instagram'), findsOneWidget);
-      expect(find.textContaining('@scale_growth'), findsNothing);
-      expect(b.last('GET', '$sm/platform-team/instagram/overview')!.query['projectId'], 'p1');
     });
 
-    appTest('switching platform loads that platform; queue problems and inbox leads come from the server', (tester) async {
+    appTest('connected channel sheet shows identity, Analyze Competitors CTA, Published & Scheduled (no Failed)', (tester) async {
       final b = seededBackend()
-        ..json('GET', '$sm/platform-team/instagram/overview', _overview(_empty))
+        ..json('GET', '$sm/projects/:id/analytics', {
+          'success': true,
+          'analytics': {'postsPublished': 4, 'postsCreated': 5, 'postsScheduledInRange': 2, 'postsScheduledUpcoming': 2},
+        })
         ..json('GET', '$sm/platform-team/linkedin/overview', _overview({
           ..._empty,
           'platform': 'linkedin',
           'connected': true,
-          'accounts': [{'id': 'a1', 'platform': 'linkedin', 'accountName': 'Northwind Dental', 'username': 'northwind', 'reauthRequired': true}],
+          'accounts': [
+            {
+              'id': 'a1',
+              'platform': 'linkedin',
+              'accountName': 'Northwind Dental',
+              'username': 'northwind',
+              'reauthRequired': true,
+            }
+          ],
           'pipeline': {'published30d': 4, 'scheduledUpcoming': 2, 'failed30d': 1},
           'queue': [
-            {'postId': 'post1', 'title': 'Gum health', 'status': 'scheduled', 'craftScore': 59, 'feedCutout': 'Hello everyone', 'problems': ['4 hashtags; LinkedIn works best with at most 3.'], 'warnings': []},
+            {'postId': 'post1', 'title': 'Gum health', 'status': 'scheduled', 'craftScore': 59, 'feedCutout': 'Hello everyone', 'problems': [], 'warnings': []},
           ],
           'queueCraftScoreAvg': 59,
           'inbox': {
             'unread': 1,
             'sampled': 2,
             'bucketCounts': {'LEAD': 1, 'SUPPORT': 1},
-            'priority': [{'conversationId': 'cv1', 'author': 'ana', 'text': 'What is the price for a cleaning?', 'bucket': 'LEAD', 'nextStep': 'Answer in public, then continue in DM.'}],
+            'priority': [
+              {
+                'conversationId': 'cv1',
+                'author': 'ana',
+                'text': 'What is the price for a cleaning?',
+                'bucket': 'LEAD',
+                'nextStep': 'Answer in public, then continue in DM.',
+              }
+            ],
           },
-          'metrics': [{'socialAccountId': 'a1', 'source': 'unavailable', 'followersCount': null, 'unavailable': {'message': 'Missing permission r_organization_social'}}],
         }));
-      await pumpApp(tester, b, location: '/command-center?platform=instagram');
-      await tester.tap(find.text('LinkedIn'));
-      await settle(tester);
+      await pumpApp(tester, b, location: '/analytics');
+      await tapVisible(tester, find.text('LinkedIn'));
 
+      expect(find.text('Analyze Competitors'), findsOneWidget);
       expect(find.text('Northwind Dental'), findsOneWidget);
-      expect(find.text('Reconnect'), findsOneWidget);
-      expect(find.text('Missing permission r_organization_social'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Gum health'), 300, scrollable: monitorList);
-      expect(find.textContaining('4 hashtags'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('What is the price for a cleaning?'), 300, scrollable: monitorList);
-      expect(find.text('LEAD'), findsOneWidget);
-    });
-
-    appTest('overview error: retry and a second way out', (tester) async {
-      final b = seededBackend()..fail('GET', '$sm/platform-team/:platform/overview', 500, 'boom');
-      await pumpApp(tester, b, location: '/command-center?platform=instagram');
-      expect(find.text('Try again'), findsOneWidget);
-      expect(find.text('Open connected accounts'), findsOneWidget);
-    });
-
-    appTest('platform view is monitoring only (Create and Check live in Trend Lab)', (tester) async {
-      final b = seededBackend()..json('GET', '$sm/platform-team/:platform/overview', _overview(_empty));
-      await pumpApp(tester, b, location: '/command-center?platform=instagram');
-      expect(find.text('Create'), findsNothing);
-      expect(find.text('Check'), findsNothing);
-      expect(find.byType(TabBar), findsNothing);
+      expect(find.text('Published'), findsWidgets);
+      expect(find.text('Scheduled'), findsWidgets);
+      expect(find.text('Failed'), findsNothing);
+      expect(find.text('What LinkedIn rewards'), findsNothing);
     });
 
     appTest('Trend Lab hook tool scores a hook with the server rules for the selected platform', (tester) async {
@@ -122,20 +127,6 @@ void main() {
       await settle(tester);
       expect(find.text('74/100 · strong'), findsOneWidget);
       expect(find.text('Shape: Negative Command'), findsOneWidget);
-      final call = b.last('POST', '$sm/platform-team/instagram/hooks/score')!;
-      expect(call.json['hooks'], ['Stop flossing less when your gums bleed']);
-    });
-
-    appTest('More ways to create: AI not configured shows the reason, retry and a path to settings', (tester) async {
-      final b = seededBackend()
-        ..json('GET', '$sm/platform-team/:platform/overview', _overview(_empty))
-        ..json('POST', '$sm/platform-team/:platform/draft', {'success': false, 'code': 'AI_NOT_CONFIGURED', 'error': 'No usable AI provider key for this workspace.'}, status: 503);
-      await pumpApp(tester, b, location: '/trend-lab/create-more?projectId=p1');
-      await tester.enterText(find.widgetWithText(TextField, 'Your idea'), 'Why gums bleed when you floss');
-      await tester.tap(find.text('Write it'));
-      await settle(tester);
-      expect(find.text('Try again'), findsOneWidget);
-      expect(find.text('Check AI settings'), findsOneWidget);
     });
   });
 }

@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../data/models/platform.dart';
 import '../command_center/create_tab.dart';
 import '../projects/project_provider.dart';
 
-/// "More ways to create" (was the Command Center's Create tab): draft a post from an idea, or repurpose long-form
-/// text, written to one platform's rules.
 class MoreCreateScreen extends ConsumerStatefulWidget {
   const MoreCreateScreen({super.key, required this.projectId});
   final String projectId;
@@ -24,7 +23,13 @@ class _MoreCreateScreenState extends ConsumerState<MoreCreateScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: const Text('Draft or repurpose'),
+          title: const Row(
+            children: [
+              Text('Draft or Repurpose'),
+              SizedBox(width: 6),
+              AppInfoButton(topicId: 'draft_from_idea'),
+            ],
+          ),
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(52),
             child: SizedBox(

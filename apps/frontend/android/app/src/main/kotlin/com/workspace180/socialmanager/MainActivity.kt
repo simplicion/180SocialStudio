@@ -11,6 +11,7 @@ import io.flutter.plugin.common.MethodChannel
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.view.WindowManager
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -24,12 +25,24 @@ class MainActivity : FlutterActivity() {
         // signing key + user + device and survives uninstall/reinstall; the server stores it only hashed per user.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.workspace180.socialmanager/device")
             .setMethodCallHandler { call, result ->
-                if (call.method == "installKey") {
-                    @SuppressLint("HardwareIds")
-                    val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
-                    result.success(id)
-                } else {
-                    result.notImplemented()
+                when (call.method) {
+                    "installKey" -> {
+                        @SuppressLint("HardwareIds")
+                        val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+                        result.success(id)
+                    }
+                    "setKeepScreenOn" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        runOnUiThread {
+                            if (enabled) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            }
+                            result.success(true)
+                        }
+                    }
+                    else -> result.notImplemented()
                 }
             }
 
@@ -94,6 +107,51 @@ class MainActivity : FlutterActivity() {
                                 result.success(true)
                             } else {
                                 result.error("NOT_INSTALLED", "App not installed: $pkg", null)
+                            }
+                        } catch (e: Exception) {
+                            result.error("LAUNCH_FAILED", e.message, null)
+                        }
+                    }
+                    "launchExternalVideoEditor" -> {
+                        val mediaPath = call.argument<String>("mediaPath")
+                        val targetPkg = call.argument<String>("package")
+                        val title = call.argument<String>("title") ?: "Open Video In"
+                        if (mediaPath.isNullOrEmpty()) {
+                            result.error("INVALID_PATH", "mediaPath is required", null)
+                            return@setMethodCallHandler
+                        }
+                        val file = File(mediaPath)
+                        if (!file.exists()) {
+                            result.error("FILE_NOT_FOUND", "Video file does not exist", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val uri: Uri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                file
+                            )
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "video/*"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                if (!targetPkg.isNullOrEmpty()) {
+                                    setPackage(targetPkg)
+                                }
+                            }
+                            if (!targetPkg.isNullOrEmpty() && sendIntent.resolveActivity(context.packageManager) != null) {
+                                context.startActivity(sendIntent)
+                                result.success("targeted:$targetPkg")
+                            } else if (!targetPkg.isNullOrEmpty()) {
+                                result.error("NOT_INSTALLED", "App not installed: $targetPkg", null)
+                            } else {
+                                val chooser = Intent.createChooser(sendIntent, title).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(chooser)
+                                result.success("chooser")
                             }
                         } catch (e: Exception) {
                             result.error("LAUNCH_FAILED", e.message, null)

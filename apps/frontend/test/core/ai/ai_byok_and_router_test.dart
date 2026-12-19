@@ -552,14 +552,15 @@ void main() {
       localModels: localMgr,
     );
 
-    // smartHybrid: 180 server fails -> falls back to Local Gemma 4.
-    final fallbackRes = await router.complete(
+    // smartHybrid without BYOK auto-activates Local Gemma 4 directly without waiting for server failure.
+    final autoLocalRes = await router.complete(
       systemPrompt: 'sys',
       userPrompt: 'hi',
       studioServerCall: () async => throw Exception('Connection refused'),
     );
-    expect(fallbackRes.source, AiExecutionSource.localGemma4);
-    expect(fallbackRes.usedFallback, isTrue);
+    expect(autoLocalRes.source, AiExecutionSource.localGemma4);
+    expect(autoLocalRes.text, 'Local Gemma 4 backup');
+    expect(autoLocalRes.usedFallback, isFalse);
 
     // cloudOnly: refuses to fall back to local.
     await repo.setRoutingMode(AiRoutingMode.cloudOnly);

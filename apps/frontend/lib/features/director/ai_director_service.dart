@@ -445,10 +445,13 @@ class AiDirectorService {
     final hasLocal = _localModels?.state.hasUsableLocalModel == true;
     final parsedIr = _parseCurrentIr(currentEditIR);
 
-    // Local-only mode or active BYOK provider: run through the local/BYOK planner directly
-    // when a timeline is present (except initial greet which can use server if online).
+    // Direct on-device/BYOK path:
+    // - LocalOnly mode
+    // - SmartHybrid with connected BYOK key
+    // - SmartHybrid with no BYOK connected and installed Local Gemma 4 (auto-activated)
     if (_localPlanner != null && parsedIr != null && intent != 'greet') {
-      if (mode == AiRoutingMode.localOnly || (mode == AiRoutingMode.smartHybrid && hasByok)) {
+      if (mode == AiRoutingMode.localOnly ||
+          (mode == AiRoutingMode.smartHybrid && (hasByok || hasLocal))) {
         return _localPlanner.plan(
           prompt: prompt.trim(),
           history: history,

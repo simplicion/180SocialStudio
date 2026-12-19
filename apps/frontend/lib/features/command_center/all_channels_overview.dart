@@ -13,6 +13,7 @@ import '../../data/models/platform.dart';
 import '../../data/models/project.dart';
 import '../workspace/analytics_tab.dart';
 import 'cc_widgets.dart';
+import 'channel_analytics_sheet.dart';
 
 /// Unified All-Channels Overview & Intelligence Dashboard.
 /// Consolidates macro workspace analytics, monthly script quotas, 24-hour AI agent intelligence,
@@ -122,10 +123,7 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
                 final postsCreated = (a['postsCreated'] as num?)?.toInt() ?? 0;
                 final postsScheduledInRange = (a['postsScheduledInRange'] as num?)?.toInt() ?? 0;
                 final postsScheduledUpcoming = (a['postsScheduledUpcoming'] as num?)?.toInt() ?? 0;
-                final postsFailed = (a['postsFailed'] as num?)?.toInt() ?? 0;
                 final postsAwaitingApproval = (a['postsAwaitingApproval'] as num?)?.toInt() ?? 0;
-
-                // AI Engagement & Automation stats
                 final engagementActiveRules = (a['engagementActiveRules'] as num?)?.toInt() ?? 0;
                 final engagementInteractionsInRange = (a['engagementInteractionsInRange'] as num?)?.toInt() ?? 0;
 
@@ -193,66 +191,49 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
                     const SizedBox(height: 16),
                   ],
 
-                  // ── SECTION 3: 24-Hour AI Agent Intelligence Pulse ──────
-                  _buildAgentIntelligencePulse(
-                    accounts: accounts,
-                    postsPublished: postsPublished,
-                    postsFailed: postsFailed,
-                    postsAwaitingApproval: postsAwaitingApproval,
-                    engagementActiveRules: engagementActiveRules,
-                    engagementInteractionsInRange: engagementInteractionsInRange,
-                    convertedLeads: convertedLeads,
-                    unread: unread,
-                  ),
-                  const SizedBox(height: 16),
-
-                  // ── SECTION 4: Cross-Channel Pipeline KPIs ──────────────
-                  SectionHeader('Publishing Pipeline ($_range)'),
-                  GridView.count(
-                    crossAxisCount: 2,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: 1.8,
+                  // ── SECTION 3: Cross-Channel Pipeline KPIs ──────────────
+                  AppSectionTitleBar(title: 'Publishing Pipeline ($_range)', infoTopicId: 'agent_24h'),
+                  Row(
                     children: [
-                      _kpiCard(
-                        'Published ($_range)',
-                        '$postsPublished',
-                        Icons.rocket_launch_rounded,
-                        AppTheme.success,
-                        subtitle: '$postsCreated created in range',
+                      Expanded(
+                        child: _kpiCard(
+                          'Published',
+                          '$postsPublished',
+                          Icons.rocket_launch_rounded,
+                          AppTheme.success,
+                          subtitle: '$postsCreated created',
+                        ),
                       ),
-                      _kpiCard(
-                        'Scheduled',
-                        '$postsScheduledInRange',
-                        Icons.calendar_today_rounded,
-                        AppTheme.accentBlue,
-                        subtitle: '$postsScheduledUpcoming upcoming in queue',
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _kpiCard(
+                          'Scheduled',
+                          '$postsScheduledInRange',
+                          Icons.calendar_today_rounded,
+                          AppTheme.accentBlue,
+                          subtitle: '$postsScheduledUpcoming queued',
+                        ),
                       ),
-                      _kpiCard(
-                        'Created / Drafted',
-                        '$postsCreated',
-                        Icons.edit_note_rounded,
-                        AppTheme.accent,
-                        subtitle: '$scriptsLeft scripts to monthly goal',
-                      ),
-                      _kpiCard(
-                        'Failed / Blocked',
-                        '$postsFailed',
-                        Icons.error_outline_rounded,
-                        postsFailed > 0 ? AppTheme.error : AppTheme.textMuted,
-                        subtitle: postsFailed > 0 ? 'Requires attention' : 'Clean pipeline',
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _kpiCard(
+                          'Drafts',
+                          '$postsCreated',
+                          Icons.edit_note_rounded,
+                          AppTheme.accent,
+                          subtitle: '$scriptsLeft left',
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 16),
 
-                  // ── SECTION 5: Channel Distribution & Cockpit Access ───
-                  SectionHeader(
-                    'Publishing by Channel',
+                  // ── SECTION 4: Publishing by Channel ────────────────────
+                  AppSectionTitleBar(
+                    title: 'Publishing by Channel',
+                    infoTopicId: 'competitor_analyzer',
                     trailing: Text(
-                      'Tap channel to open cockpit',
+                      'Tap channel',
                       style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
                     ),
                   ),
@@ -606,179 +587,18 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
     );
   }
 
-  // ── 24-Hour AI Agent Intelligence Pulse ───────────────────────────────────
-  Widget _buildAgentIntelligencePulse({
-    required List<dynamic> accounts,
-    required int postsPublished,
-    required int postsFailed,
-    required int postsAwaitingApproval,
-    required int engagementActiveRules,
-    required int engagementInteractionsInRange,
-    required int convertedLeads,
-    required int unread,
-  }) {
-    final needsReauth = accounts.any((a) => jBool(a.reauthRequired) || a.needsAttention == true);
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceElevated,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: AppTheme.success,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Expanded(
-                flex: 3,
-                child: Text(
-                  '24-Hour AI Agent Intelligence Pulse',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 8),
-              // Flexible so the chip ellipsizes on narrow phones instead of pushing the row off-screen.
-              Flexible(flex: 2, child: StatusChip(label: '24h Monitor Active', color: AppTheme.success)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Autonomous growth agents monitor your connected profiles every 24 hours to track reach momentum, detect errors, and surface optimization opportunities.',
-            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, height: 1.35),
-          ),
-          const SizedBox(height: 12),
-          const Divider(height: 1),
-          const SizedBox(height: 12),
-
-          // Pulse bullet 1: Account Health
-          _pulseItem(
-            icon: needsReauth ? Icons.warning_amber_rounded : Icons.check_circle_outline_rounded,
-            color: needsReauth ? AppTheme.warning : AppTheme.success,
-            title: needsReauth ? 'Account Reauthorization Needed' : 'Account Connections Synced',
-            subtitle: needsReauth
-                ? 'One or more social tokens need refreshing to maintain automated posting.'
-                : '${accounts.length} connected profile(s) actively monitored with zero auth blocks.',
-          ),
-          const SizedBox(height: 10),
-
-          // Pulse bullet 2: Pipeline Hygiene
-          _pulseItem(
-            icon: postsFailed > 0
-                ? Icons.error_outline_rounded
-                : postsAwaitingApproval > 0
-                    ? Icons.rate_review_outlined
-                    : Icons.shield_outlined,
-            color: postsFailed > 0
-                ? AppTheme.error
-                : postsAwaitingApproval > 0
-                    ? AppTheme.warning
-                    : AppTheme.accentBlue,
-            title: postsFailed > 0
-                ? 'Publishing Pipeline Blocked'
-                : postsAwaitingApproval > 0
-                    ? '$postsAwaitingApproval Post(s) Awaiting Review'
-                    : 'Publishing Pipeline Healthy',
-            subtitle: postsFailed > 0
-                ? '$postsFailed post(s) failed recently. Open channel cockpits to resolve errors.'
-                : postsAwaitingApproval > 0
-                    ? 'Content in client review must be approved before entering the scheduled delivery queue.'
-                    : 'Zero failed dispatches in the active window. Publishing queue running smoothly.',
-          ),
-          const SizedBox(height: 10),
-
-          // Pulse bullet 3: Community Autopilot & Inbound Leads
-          _pulseItem(
-            icon: Icons.chat_bubble_outline_rounded,
-            color: AppTheme.accent,
-            title: 'Community AI Autopilot',
-            subtitle: engagementInteractionsInRange > 0 || engagementActiveRules > 0
-                ? 'Autopilot crew handled $engagementInteractionsInRange inbound interactions across $engagementActiveRules active response rules.'
-                : convertedLeads > 0
-                    ? '$convertedLeads qualified lead(s) captured from incoming DMs and comments.'
-                    : 'Triage agent active: inbound comments and DMs are sorted into leads, questions, and support.',
-          ),
-          const SizedBox(height: 10),
-
-          // Pulse bullet 4: Cross-Platform Algorithm Focus
-          _pulseItem(
-            icon: Icons.lightbulb_outline_rounded,
-            color: AppTheme.warning,
-            title: 'Algorithm Focus & Hook Recommendation',
-            subtitle: _getAlgorithmGuidance(accounts),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _getAlgorithmGuidance(List<dynamic> accounts) {
-    final hasIg = accounts.any((a) => (a.platform.id ?? '') == 'instagram');
-    final hasLi = accounts.any((a) => (a.platform.id ?? '') == 'linkedin');
-    final hasYt = accounts.any((a) => (a.platform.id ?? '') == 'youtube');
-
-    if (hasIg && hasLi) {
-      return 'Instagram algorithms reward Saves & DM shares; LinkedIn prioritizes deep comment threads. Pair carousel checklists with conversational discussion prompts.';
-    }
-    if (hasYt) {
-      return 'YouTube audience drop-offs happen in the first 3 seconds. Lead with high-velocity visual hooks and clear payoff expectations.';
-    }
-    return 'Focus on short hooks (<4 seconds) and structured carousel breakdowns to maximize algorithm reach across channels.';
-  }
-
-  Widget _pulseItem({
-    required IconData icon,
-    required Color color,
-    required String title,
-    required String subtitle,
-  }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 16, color: color),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: TextStyle(fontSize: 11, color: AppTheme.textMuted, height: 1.25),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
   // ── Channel Distribution Card ─────────────────────────────────────────────
   Widget _buildChannelDistributionCard({
     required Map<SocialPlatform, int> platforms,
     required int totalPublished,
     required List<dynamic> accounts,
   }) {
+    const supportedChannelIds = {'instagram', 'linkedin', 'youtube', 'facebook'};
     return SectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final p in commandPlatforms.where((cp) => cp.id != 'all')) ...[
+          for (final p in commandPlatforms.where((cp) => supportedChannelIds.contains(cp.id))) ...[
             Builder(builder: (context) {
               final sp = SocialPlatform.values.where((s) => s.id == p.id).firstOrNull;
               final count = sp != null ? (platforms[sp] ?? 0) : 0;
@@ -786,8 +606,13 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
               final isConnected = accounts.any((a) => (a.platform.id ?? '') == p.id);
 
               return InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => widget.onSelectPlatform(p.id),
+                borderRadius: AppRadius.smAll,
+                onTap: () => showChannelAnalyticsSheet(
+                  context,
+                  platform: p.id,
+                  projectId: widget.project.id,
+                  projectName: widget.project.name,
+                ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
                   child: Column(
@@ -1060,38 +885,14 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
             ),
           ),
           const SizedBox(height: 10),
-          // AI Algorithmic Momentum Coaching
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppTheme.surface.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.border.withValues(alpha: 0.6)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.auto_awesome_rounded, size: 16, color: AppTheme.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    hasAchievedMilestone
-                        ? 'Algorithm Surge: Your content is testing positively with non-followers. Pin your highest-voted comment & launch a follow-up story today to capture viral profile visits!'
-                        : 'Growth Tip: Posts that maintain >40% average watch time in the first 3 seconds are 3.2x more likely to cross 10K views. Polish your hooks in Studio.',
-                    style: TextStyle(fontSize: 11, color: AppTheme.textSecondary, height: 1.35),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
           Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              const AppInfoButton(topicId: 'home_overview'),
               FilledButton.tonalIcon(
                 onPressed: () => context.push('/studio'),
                 icon: const Icon(Icons.movie_creation_outlined, size: 14),
-                label: const Text('Create Follow-Up in Studio', style: TextStyle(fontSize: 11)),
+                label: const Text('Studio', style: TextStyle(fontSize: 11)),
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../core/native_engine/device_media_handoff_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common.dart';
 import '../../data/models/vault_item.dart';
@@ -75,11 +76,13 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(DeviceMediaHandoffService.setKeepScreenOn(true));
     _init();
   }
 
   @override
   void dispose() {
+    unawaited(DeviceMediaHandoffService.setKeepScreenOn(false));
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _scrollTimer?.cancel();
@@ -92,12 +95,23 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final cam = _cam;
     if (cam == null || !cam.value.isInitialized) return;
-    if (state == AppLifecycleState.inactive) {
-      if (_recording) _stop();
-      cam.dispose();
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      unawaited(_handleBackgroundPause(cam));
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(DeviceMediaHandoffService.setKeepScreenOn(true));
+      if (_cameras.isNotEmpty && _cam == null) {
+        unawaited(_open(_cameras[_index]));
+      }
+    }
+  }
+
+  Future<void> _handleBackgroundPause(CameraController cam) async {
+    if (_recording) {
+      await _stop();
+    }
+    if (_cam == cam && !_busy) {
       _cam = null;
-    } else if (state == AppLifecycleState.resumed && _cameras.isNotEmpty) {
-      _open(_cameras[_index]);
+      await cam.dispose();
     }
   }
 
@@ -144,9 +158,10 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
 
   Future<void> _start() async {
     final cam = _cam;
-    if (cam == null || _busy) return;
+    if (cam == null || _busy || !cam.value.isInitialized) return;
     setState(() => _busy = true);
     try {
+      await DeviceMediaHandoffService.setKeepScreenOn(true);
       await cam.startVideoRecording();
       setState(() {
         _recording = true;
@@ -190,10 +205,10 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
 
   Future<void> _stop() async {
     final cam = _cam;
-    if (cam == null || !_recording) return;
+    if (cam == null || !_recording || _busy) return;
     _timer?.cancel();
     _scrollTimer?.cancel();
-    final recordedSeconds = _seconds;
+    final recordedSeconds = _seconds < 1 ? 1 : _seconds;
 
     setState(() {
       _recording = false;
@@ -201,13 +216,26 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     });
 
     try {
+      if (!cam.value.isRecordingVideo) {
+        if (mounted) showError(context, 'Camera recording session ended before saving.');
+        return;
+      }
       final recorded = await cam.stopVideoRecording();
+      if (recorded.path.trim().isEmpty) {
+        if (mounted) showError(context, 'Recording stopped too early — hold for at least 1 second.');
+        return;
+      }
       // Move the take out of the purgeable camera cache before anything references its path.
       final file = XFile(await ref.read(clipStoreProvider).persist(recorded.path, projectId: widget.projectId));
       if (!mounted) return;
 
-      // Prompt to save this clip directly into the folder!
       await _handleRecordedClip(file, recordedSeconds);
+    } on CameraException catch (e) {
+      if (e.code == 'INVALID_PATH') {
+        if (mounted) showError(context, 'Recording stopped too fast to finalize file. Keep camera active for at least 1 second.');
+      } else {
+        if (mounted) showError(context, 'The recording could not be saved: ${e.description ?? e.code}');
+      }
     } catch (e) {
       if (mounted) showError(context, 'The recording could not be saved: $e');
     } finally {
@@ -268,12 +296,107 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
       }
     }
 
-    // Show modal action sheet to Add to Folder or Edit
+    Future<VaultFolder?> pickFolderWithSearch(BuildContext hostContext) async {
+      final searchCtl = TextEditingController();
+      return showModalBottomSheet<VaultFolder>(
+        context: hostContext,
+        useRootNavigator: true,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (pickerCtx) {
+          return StatefulBuilder(
+            builder: (ctx, setPickerState) {
+              final allFolders = ref.read(vaultFoldersProvider).valueOrNull ?? [];
+              final query = searchCtl.text.trim().toLowerCase();
+              final filtered = query.isEmpty
+                  ? allFolders
+                  : allFolders.where((f) => f.name.toLowerCase().contains(query)).toList();
+
+              return Container(
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.7),
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.md,
+                  AppSpacing.lg,
+                  MediaQuery.of(ctx).viewInsets.bottom + AppSpacing.lg,
+                ),
+                decoration: AppDecorations.sheet(),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const AppSheetGrabHandle(),
+                    const SizedBox(height: 12),
+                    Text('Select Folder', style: AppTextStyles.sheetTitle(AppTheme.textPrimary)),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: searchCtl,
+                      onChanged: (_) => setPickerState(() {}),
+                      decoration: fieldDecoration(
+                        'Search folders...',
+                        prefix: const Icon(Icons.search_rounded, size: 18),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Flexible(
+                      child: filtered.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 24),
+                              child: Center(
+                                child: Text('No folders found', style: AppTextStyles.caption(AppTheme.textSecondary)),
+                              ),
+                            )
+                          : ListView.separated(
+                              shrinkWrap: true,
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, _) => const SizedBox(height: 6),
+                              itemBuilder: (_, idx) {
+                                final folder = filtered[idx];
+                                final isCurrent = folder.id == _folderId;
+                                return ListTile(
+                                  shape: RoundedRectangleBorder(borderRadius: AppRadius.mdAll),
+                                  tileColor: isCurrent
+                                      ? AppTheme.primary.withValues(alpha: 0.14)
+                                      : AppTheme.surface,
+                                  leading: Icon(
+                                    Icons.folder_rounded,
+                                    color: isCurrent ? AppTheme.primary : AppTheme.textPrimary,
+                                  ),
+                                  title: Text(
+                                    folder.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                                      color: AppTheme.textPrimary,
+                                    ),
+                                  ),
+                                  trailing: isCurrent
+                                      ? Icon(Icons.check_circle_rounded, color: AppTheme.primary, size: 20)
+                                      : null,
+                                  onTap: () => Navigator.of(ctx).pop(folder),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      );
+    }
+
+    // Show clean post-recording action sheet
     if (!mounted) return;
+
+    final displayDuration = '${durationSeconds}s';
+    final displayFolder = _folderName ?? defaultClipName;
 
     await showModalBottomSheet<void>(
       context: context,
-    useRootNavigator: true,
+      useRootNavigator: true,
       isDismissible: false,
       enableDrag: false,
       backgroundColor: Colors.transparent,
@@ -284,39 +407,22 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
         return StatefulBuilder(
           builder: (modalCtx, setModalState) {
             return Container(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-              decoration: BoxDecoration(
-                color: AppTheme.surfaceElevated,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                border: Border.all(color: AppTheme.border.withValues(alpha: 0.6)),
-              ),
+              padding: AppSpacing.sheetPadding,
+              decoration: AppDecorations.sheet(),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Grab handle
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
+                  const AppSheetGrabHandle(),
                   const SizedBox(height: 14),
 
-                  // Header with Take Info
+                  // Clean Header: Folder/Clip Name + Simple Duration Pill
                   Row(
                     children: [
                       Container(
                         padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppTheme.success.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Icon(Icons.check_circle_rounded, color: AppTheme.success, size: 24),
+                        decoration: AppDecorations.iconBadge(AppTheme.success, radius: 12),
+                        child: Icon(Icons.check_circle_rounded, color: AppTheme.success, size: 22),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -324,52 +430,57 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Take $takeNumber Recorded!',
-                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white),
+                              added ? (saved?.name ?? displayFolder) : displayFolder,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.sheetTitle(AppTheme.textPrimary),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Duration: ${timecode(durationSeconds * 1000)} · Folder: ${_folderName ?? "Library"}',
-                              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                              defaultClipName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.caption(AppTheme.textSecondary),
                             ),
                           ],
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppTheme.surface,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppTheme.border),
-                        ),
-                        child: Text(
-                          '${_savedClips.length + (added ? 1 : 0)} clips in folder',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.accent),
-                        ),
+                      const SizedBox(width: 8),
+                      AppStatPill(
+                        label: displayDuration,
+                        icon: Icons.timer_outlined,
+                        color: AppTheme.primary,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 18),
 
-                  // Primary Button 1: Add Clip to Folder
+                  // Primary Action: Add Clip to Folder (opens searchable folder picker)
                   if (!added)
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.primary,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        shape: RoundedRectangleBorder(borderRadius: AppRadius.mdAll),
                       ),
                       icon: savingToFolder
                           ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                           : const Icon(Icons.create_new_folder_rounded, size: 20, color: Colors.white),
                       label: Text(
-                        savingToFolder ? 'Adding to Folder...' : 'Add Clip to Folder (${_folderName ?? "Library"})',
+                        savingToFolder ? 'Saving...' : 'Add Clip to Folder',
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white),
                       ),
                       onPressed: savingToFolder
                           ? null
                           : () async {
+                              final picked = await pickFolderWithSearch(modalCtx);
+                              if (picked != null) {
+                                _folderId = picked.id;
+                                _folderName = picked.name;
+                              } else {
+                                return;
+                              }
                               setModalState(() => savingToFolder = true);
                               final item = await saveTake();
                               setModalState(() {
@@ -377,25 +488,23 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
                                 added = item != null;
                               });
                               if (item != null && mounted) {
-                                showInfo(context, 'Clip added to ${_folderName ?? "folder"}!');
+                                showInfo(context, 'Saved to ${_folderName ?? "Folder"}');
                               }
                             },
                     )
                   else
                     Container(
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.success.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.success.withValues(alpha: 0.3)),
-                      ),
+                      decoration: AppDecorations.statusBanner(AppTheme.success, radius: AppRadius.md),
                       child: Row(
                         children: [
                           Icon(Icons.check_circle_rounded, color: AppTheme.success, size: 18),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Clip safely added to "${_folderName ?? "Library"}"',
+                              'Saved in "${_folderName ?? "Library"}"',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: AppTheme.success, fontWeight: FontWeight.w600, fontSize: 13),
                             ),
                           ),
@@ -405,59 +514,43 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
 
                   const SizedBox(height: 12),
 
-                  // Actions: Shoot Next Clip | Open in Video Editor | Finish
                   Row(
                     children: [
-                      // Shoot Next Clip
                       Expanded(
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             side: BorderSide(color: AppTheme.primary),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            shape: RoundedRectangleBorder(borderRadius: AppRadius.smAll),
                           ),
                           icon: const Icon(Icons.videocam_rounded, size: 18),
-                          label: const Text('Shoot Next Clip', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          label: const Text('Shoot Next Clip', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                           onPressed: () async {
-                            // If user didn't explicitly tap Add to Folder, auto-add now
                             if (await saveTake() == null) return;
                             if (modalCtx.mounted) {
                               Navigator.of(modalCtx).pop();
                             }
-                            // Reset prompter scroll and seconds
-                            if (mounted) {
-                              setState(() {
-                                _seconds = 0;
-                              });
-                            }
-                            if (_scrollCtl.hasClients) {
-                              _scrollCtl.jumpTo(0);
-                            }
+                            if (mounted) setState(() => _seconds = 0);
+                            if (_scrollCtl.hasClients) _scrollCtl.jumpTo(0);
                           },
                         ),
                       ),
                       const SizedBox(width: 10),
-
-                      // Open in Studio Video Editor
                       Expanded(
                         child: FilledButton.tonalIcon(
                           style: FilledButton.styleFrom(
                             padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            shape: RoundedRectangleBorder(borderRadius: AppRadius.smAll),
                           ),
                           icon: const Icon(Icons.movie_edit, size: 18),
-                          label: const Text('Edit in Studio', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          label: const Text('Edit in Studio', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                           onPressed: () async {
                             if (await saveTake() == null) return;
-
-                            if (modalCtx.mounted) {
-                              Navigator.of(modalCtx).pop();
-                            }
+                            if (modalCtx.mounted) Navigator.of(modalCtx).pop();
                             final q = [
                               if (widget.postId?.isNotEmpty ?? false) 'postId=${widget.postId}',
                               if (widget.projectId?.isNotEmpty ?? false) 'projectId=${widget.projectId}',
                             ].join('&');
-
                             if (mounted) {
                               context.pushReplacement(
                                 '/studio/session${q.isEmpty ? '' : '?$q'}',
@@ -476,29 +569,26 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
 
-                  // Option to Finish & View Folder in Library
-                  TextButton.icon(
-                    icon: const Icon(Icons.folder_open_rounded, size: 16),
-                    label: Text(pieceId != null
-                        ? 'Done: back to this calendar day'
-                        : 'Finish & View all clips in Library (${_folderName ?? "Folder"})'),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      side: BorderSide(color: AppTheme.border),
+                      shape: RoundedRectangleBorder(borderRadius: AppRadius.smAll),
+                    ),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                    label: const Text('Open in Instagram Edits / Apps', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                     onPressed: () async {
                       if (await saveTake() == null) return;
-                      if (modalCtx.mounted) {
-                        Navigator.of(modalCtx).pop();
-                      }
-                      // Shooting for a calendar piece: go back to its sheet, which lists the clips.
-                      if (pieceId != null) {
-                        if (mounted) context.pop(true);
-                        return;
-                      }
-                      if (_folderId != null) {
-                        ref.read(activeFolderIdProvider.notifier).state = _folderId;
-                      }
-                      if (mounted) {
-                        context.pushReplacement('/library');
+                      try {
+                        await DeviceMediaHandoffService.openVideoInExternalApp(
+                          file.path,
+                          preferInstagramEdits: true,
+                          title: defaultClipName,
+                        );
+                      } catch (e) {
+                        if (mounted) showError(context, '$e');
                       }
                     },
                   ),
