@@ -684,6 +684,7 @@ Return ONLY JSON:
     final ideas = jList(_analysis?['ideas'], (m) => m);
     final avgViews = jInt(benchmarks['avgViews']);
     final avgLikes = jInt(benchmarks['avgLikes']);
+    final avgComments = jInt(benchmarks['avgComments']);
     final scannedCount = jInt(benchmarks['scannedPostsCount']) ?? 0;
 
     return DraggableScrollableSheet(
@@ -831,6 +832,8 @@ Return ONLY JSON:
                               AppStatPill(label: '$avgViews avg views', icon: Icons.visibility_outlined, color: AppTheme.primary),
                             if (avgLikes != null)
                               AppStatPill(label: '$avgLikes avg likes', icon: Icons.favorite_border_rounded, color: AppTheme.success),
+                            if (avgComments != null)
+                              AppStatPill(label: '$avgComments avg comments', icon: Icons.chat_bubble_outline_rounded, color: AppTheme.accent),
                           ],
                         ),
                       ),
@@ -874,6 +877,7 @@ class _CompetitorIdeaCard extends ConsumerWidget {
     final script = jStrOr(idea['script'], '');
     final cta = jStrOr(idea['cta'], '');
     final expectedViews = jInt(idea['expectedViews']);
+    final expectedEngagement = jStrOr(idea['expectedEngagementRate'], '');
     final edge = jStrOr(idea['whyItBeatsCompetitors'], '');
     final fullScript = [if (hook.isNotEmpty) hook, if (script.isNotEmpty) script, if (cta.isNotEmpty) cta].join('\n\n');
 
@@ -888,10 +892,21 @@ class _CompetitorIdeaCard extends ConsumerWidget {
               Expanded(
                 child: Text(title, style: AppTextStyles.sectionTitle(AppTheme.textPrimary)),
               ),
-              if (expectedViews != null)
-                AppStatPill(label: '~$expectedViews views', color: AppTheme.success),
             ],
           ),
+          if (expectedViews != null || expectedEngagement.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (expectedViews != null)
+                  AppStatPill(label: '~$expectedViews views', icon: Icons.visibility_outlined, color: AppTheme.success),
+                if (expectedEngagement.isNotEmpty)
+                  AppStatPill(label: '$expectedEngagement eng.', icon: Icons.trending_up_rounded, color: AppTheme.accentBlue),
+              ],
+            ),
+          ],
           if (edge.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(edge, style: AppTextStyles.caption(AppTheme.accent)),

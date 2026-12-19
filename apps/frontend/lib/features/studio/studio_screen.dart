@@ -156,11 +156,7 @@ class _DraftCard extends StatelessWidget {
 
     return Container(
       width: 170,
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceElevated,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.border),
-      ),
+      decoration: AppDecorations.elevatedCard(radius: AppRadius.md),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onResume,

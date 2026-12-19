@@ -198,11 +198,7 @@ class _TeleprompterSetupSheetState extends ConsumerState<TeleprompterSetupSheet>
       minChildSize: 0.45,
       maxChildSize: 0.95,
       builder: (ctx, scroll) => Container(
-        decoration: BoxDecoration(
-          color: AppTheme.surfaceElevated,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          border: Border.all(color: AppTheme.border.withValues(alpha: 0.6)),
-        ),
+        decoration: AppDecorations.sheet(color: AppTheme.surfaceElevated),
         child: ListView(
           controller: scroll,
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),

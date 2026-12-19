@@ -137,16 +137,7 @@ void showProfileAndAccountsSheet(BuildContext context, WidgetRef ref) {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Grab handle
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppTheme.border,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
+                  const Center(child: AppSheetGrabHandle()),
                   const SizedBox(height: 16),
 
                   // Real Profile Header
@@ -209,11 +200,7 @@ void showProfileAndAccountsSheet(BuildContext context, WidgetRef ref) {
                                 const SizedBox(width: 8),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.accent.withValues(alpha: 0.15),
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: AppTheme.accent.withValues(alpha: 0.3)),
-                                  ),
+                                  decoration: AppDecorations.statusBanner(AppTheme.accent, radius: 6),
                                   child: Text(
                                     session?.company.name ?? 'Simplicion',
                                     style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: AppTheme.accent),
@@ -257,10 +244,7 @@ void showProfileAndAccountsSheet(BuildContext context, WidgetRef ref) {
                       const SizedBox(width: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: AppTheme.surface,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                        decoration: AppDecorations.card(color: AppTheme.surface, radius: 10),
                         child: Text(
                           '${socialAccounts.length}',
                           style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.textSecondary),
@@ -288,11 +272,7 @@ void showProfileAndAccountsSheet(BuildContext context, WidgetRef ref) {
                   if (socialAccounts.isEmpty)
                     Container(
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.border),
-                      ),
+                      decoration: AppDecorations.card(color: AppTheme.surface, radius: AppRadius.md),
                       child: Row(
                         children: [
                           Icon(Icons.link_off_rounded, color: AppTheme.textMuted, size: 20),
@@ -326,24 +306,19 @@ void showProfileAndAccountsSheet(BuildContext context, WidgetRef ref) {
                             padding: const EdgeInsets.only(bottom: 8),
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                              decoration: BoxDecoration(
+                              decoration: AppDecorations.card(
                                 color: AppTheme.surface,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: a.needsAttention
-                                      ? AppTheme.error.withValues(alpha: 0.3)
-                                      : AppTheme.border,
-                                ),
+                                radius: AppRadius.md,
+                                borderColor: a.needsAttention
+                                    ? AppTheme.error.withValues(alpha: 0.3)
+                                    : AppTheme.border,
                               ),
                               child: Row(
                                 children: [
                                   Container(
                                     width: 34,
                                     height: 34,
-                                    decoration: BoxDecoration(
-                                      color: a.platform.color.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
+                                    decoration: AppDecorations.iconBadge(a.platform.color, radius: AppRadius.sm),
                                     child: Icon(a.platform.icon, size: 18, color: a.platform.color),
                                   ),
                                   const SizedBox(width: 12),
@@ -370,10 +345,7 @@ void showProfileAndAccountsSheet(BuildContext context, WidgetRef ref) {
                                   if (a.needsAttention)
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: AppTheme.error.withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
+                                      decoration: AppDecorations.statusBanner(AppTheme.error, radius: 6),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
@@ -516,10 +488,7 @@ class _ProfileSheetTile extends StatelessWidget {
         leading: Container(
           width: 38,
           height: 38,
-          decoration: BoxDecoration(
-            color: iconColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
-          ),
+          decoration: AppDecorations.iconBadge(iconColor, radius: 10),
           child: Icon(icon, color: iconColor, size: 20),
         ),
         title: Text(
@@ -586,9 +555,6 @@ class _Overview extends ConsumerWidget {
     final activity = ref.watch(projectActivityProvider(project.id));
 
     final now = DateTime.now();
-    final lastDayOfMonth = DateTime(now.year, now.month + 1, 0);
-    final daysLeftInMonth = (lastDayOfMonth.day - now.day).clamp(0, 31);
-    final monthName = DateFormat('MMMM').format(now);
 
     return RefreshIndicator(
       onRefresh: () async => ref.refreshProjectData(project.id),
@@ -667,7 +633,7 @@ class _Overview extends ConsumerWidget {
                   SectionHeader('Performance & Momentum'),
 
                   // 1. MTD Cross-Platform Reach & Views Card (Hero Growth Card)
-                  _buildCrossPlatformViewsCard(context, ref, project, now, monthName),
+                  _buildCrossPlatformViewsCard(context, ref, project, now),
                   const SizedBox(height: 10),
 
                   // 2. Streamlined Monthly Cadence & Momentum Row (Posted MTD vs Scheduled Queue)
@@ -743,10 +709,10 @@ class _Overview extends ConsumerWidget {
                   // Cadence Velocity Progress
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
+                    decoration: AppDecorations.card(
                       color: AppTheme.surfaceElevated,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppTheme.borderSubtle),
+                      borderColor: AppTheme.borderSubtle,
+                      radius: 10,
                     ),
                     child: Row(
                       children: [
@@ -769,7 +735,7 @@ class _Overview extends ConsumerWidget {
                   const SizedBox(height: 10),
 
                   // 3. 180 Manager AI · Social Growth Pulse
-                  _buildAiSocialPulseCard(context, project, d, daysLeftInMonth, monthName),
+                  _buildAiSocialPulseCard(context, project, d),
                   const SizedBox(height: 10),
 
                   // 5. Upcoming Content Section (with Next Drop spotlight)
@@ -839,7 +805,7 @@ class _Overview extends ConsumerWidget {
     );
   }
 
-  Widget _buildAiSocialPulseCard(BuildContext context, Project project, ProjectDashboard d, int daysLeft, String monthName) {
+  Widget _buildAiSocialPulseCard(BuildContext context, Project project, ProjectDashboard d) {
     final scheduledWeek = d.metric('postsScheduledThisWeek');
     final postedMonth = d.metric('postsPublishedThisMonth');
     final accounts = project.socialAccounts;
@@ -905,7 +871,6 @@ class _Overview extends ConsumerWidget {
     WidgetRef ref,
     Project project,
     DateTime now,
-    String monthName,
   ) {
     final metricsAsync = ref.watch(projectLiveMetricsProvider(project.id));
 
@@ -914,11 +879,7 @@ class _Overview extends ConsumerWidget {
       loading: () => Container(
         height: 110,
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.border),
-        ),
+        decoration: AppDecorations.card(radius: AppRadius.lg),
         child: const Center(child: UniversalSkeleton(type: SkeletonType.metrics, height: 60)),
       ),
       error: (_, _) => _buildViewsCardBody(context, project, now, const []),
@@ -960,10 +921,7 @@ class _Overview extends ConsumerWidget {
             children: [
               Container(
                 padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  color: AppTheme.accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
+                decoration: AppDecorations.iconBadge(AppTheme.accent, radius: AppRadius.sm),
                 child: Icon(Icons.auto_graph_rounded, color: AppTheme.accent, size: 15),
               ),
               const SizedBox(width: 8),
@@ -978,10 +936,7 @@ class _Overview extends ConsumerWidget {
               if (accounts.isNotEmpty) ...[
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: AppTheme.success.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  decoration: AppDecorations.statusBanner(AppTheme.success, radius: 12),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1005,10 +960,10 @@ class _Overview extends ConsumerWidget {
               ],
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                decoration: BoxDecoration(
+                decoration: AppDecorations.card(
                   color: AppTheme.surfaceElevated,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppTheme.borderSubtle),
+                  borderColor: AppTheme.borderSubtle,
+                  radius: 20,
                 ),
                 child: Text(
                   mtdRange,
@@ -1050,10 +1005,10 @@ class _Overview extends ConsumerWidget {
           if (!hasAccounts && metrics.isEmpty) ...[
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
+              decoration: AppDecorations.card(
                 color: AppTheme.surfaceElevated,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.borderSubtle),
+                borderColor: AppTheme.borderSubtle,
+                radius: 10,
               ),
               child: Row(
                 children: [
@@ -1129,10 +1084,7 @@ class _Overview extends ConsumerWidget {
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppTheme.accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(6),
-                ),
+                decoration: AppDecorations.statusBanner(AppTheme.accent, radius: 6),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1212,10 +1164,10 @@ class _PlatformViewChip extends StatelessWidget {
     final platform = SocialPlatform.parse(platformId);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
+      decoration: AppDecorations.card(
         color: AppTheme.surfaceElevated,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.borderSubtle),
+        borderColor: AppTheme.borderSubtle,
+        radius: 10,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

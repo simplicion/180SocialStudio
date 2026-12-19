@@ -85,6 +85,7 @@ void main() {
               'script': 'Here is why 90% of routines stall in week one...',
               'cta': 'Comment CHECK',
               'expectedViews': 22000,
+              'expectedEngagementRate': '6.4%',
               'whyItBeatsCompetitors': 'Higher specificity in first 2 seconds.',
             }
           ],
@@ -107,6 +108,7 @@ void main() {
       await settle(tester);
 
       expect(find.text('18500 avg views'), findsOneWidget);
+      expect(find.text('6.4% eng.'), findsOneWidget);
       expect(find.text('Counter-myth Breakdown'), findsOneWidget);
       expect(find.text('Save Script'), findsOneWidget);
       expect(find.text('Teleprompter'), findsOneWidget);

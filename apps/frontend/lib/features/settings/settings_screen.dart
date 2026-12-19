@@ -198,19 +198,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         children: [
           // Section: Device Management
           _sectionHeader(context, 'Active Mobile Devices & Sessions', Icons.smartphone_rounded),
-          SizedBox(height: 4),
-          Text(
-            'Manage authorized mobile devices (Android & iOS) and active sessions linked to your account. Up to 20 devices. When the limit is reached, older idle sessions are signed out automatically.',
-            style: TextStyle(fontSize: 12, color: Theme.of(context).textTheme.bodyMedium?.color),
-          ),
-          SizedBox(height: 10),
+          SizedBox(height: 8),
           Container(
             padding: EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Theme.of(context).dividerColor),
-            ),
+            decoration: AppDecorations.card(color: Theme.of(context).cardColor, borderColor: Theme.of(context).dividerColor, radius: AppRadius.lg),
             child: _loadingDevices
                 ? SizedBox(height: 120, child: UniversalSkeleton(type: SkeletonType.activity))
                 : _devicesError != null
@@ -259,11 +250,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               selected: {ref.watch(themeModeProvider)},
               onSelectionChanged: (v) => ref.read(themeModeProvider.notifier).setThemeMode(v.first),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Choose between Obsidian Dark (pure black & gray mix) and Crisp Light (official 180 blue & white). System dynamically matches your OS appearance.',
-              style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-            ),
           ])),
 
           SizedBox(height: 24),
@@ -280,11 +266,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           SizedBox(height: 8),
           Container(
             padding: EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Theme.of(context).dividerColor),
-            ),
+            decoration: AppDecorations.card(color: Theme.of(context).cardColor, borderColor: Theme.of(context).dividerColor, radius: AppRadius.lg),
             child: Row(
               children: [
                 Expanded(
@@ -314,10 +296,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           SizedBox(height: 8),
           Container(
             padding: EdgeInsets.all(16),
-            decoration: BoxDecoration(
+            decoration: AppDecorations.card(
               color: Theme.of(context).cardColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppTheme.primary.withValues(alpha: 0.3)),
+              borderColor: AppTheme.primary.withValues(alpha: 0.3),
+              radius: AppRadius.lg,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -331,11 +313,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     Container(
                       padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: statusColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: statusColor.withValues(alpha: 0.3)),
-                      ),
+                      decoration: AppDecorations.statusBanner(statusColor, radius: AppRadius.md),
                       child: Text(
                         statusBadge,
                         style: TextStyle(color: statusColor, fontSize: 12, fontWeight: FontWeight.bold),
@@ -365,7 +343,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           SizedBox(height: 24),
 
           // Section: AI Engine, Cloud BYOK & Local Gemma 4
-          _sectionHeader(context, 'AI Engine & On-Device Models', Icons.auto_awesome_rounded),
+          Row(
+            children: [
+              Expanded(child: _sectionHeader(context, 'AI Engine & On-Device Models', Icons.auto_awesome_rounded)),
+              const AppInfoButton(topicId: 'local_ai'),
+            ],
+          ),
           const SizedBox(height: 8),
           _buildAiEnginePanel(context),
           const SizedBox(height: 24),
@@ -406,14 +389,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   leading: Container(
                     width: 38,
                     height: 38,
-                    decoration: BoxDecoration(
-                      color: AppTheme.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+                    decoration: AppDecorations.iconBadge(AppTheme.primary, radius: 10),
                     child: Icon(Icons.tune_rounded, color: AppTheme.primary, size: 20),
                   ),
                   title: Text(activeProject.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                  subtitle: Text('Customize name, status, services, workflow & retention', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                  subtitle: Text('Workspace preferences & settings', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
                   trailing: Icon(Icons.chevron_right_rounded, size: 20, color: AppTheme.textMuted),
                   onTap: () => context.push('/projects/${activeProject.id}/settings'),
                 ),
@@ -422,70 +402,46 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: 24),
           ],
 
-          // Section: About
-          _sectionHeader(context, 'About', Icons.info_outline_rounded),
-          SizedBox(height: 8),
-          _card(context, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('180 Social Studio', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-            SizedBox(height: 4),
-            Text('Version 1.0.0 (Build 180) · Production', style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
-          ])),
-
-          SizedBox(height: 24),
-
-          // Section: What's New & System Updates
-          _sectionHeader(context, 'What\'s New & System Updates', Icons.auto_awesome_rounded),
-          SizedBox(height: 8),
-          Container(
-            padding: EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Theme.of(context).dividerColor),
-            ),
-            child: Column(
+          // Section: More Info & Feature Guide (centralized documentation hub)
+          _sectionHeader(context, 'More Info & Guides', Icons.info_outline_rounded),
+          const SizedBox(height: 8),
+          _card(
+            context,
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _updateItem(
-                  '🎬 Autonomous Video AI Director',
-                  'Chat with the AI Director to splice footage, search unified Pexels/Pixabay stock B-roll, and auto-duck CC0 royalty-free soundtracks under speech.',
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: AppDecorations.iconBadge(AppTheme.primary, radius: 10),
+                      child: Icon(Icons.menu_book_rounded, color: AppTheme.primary, size: 20),
+                    ),
+                    title: const Text('Feature Guide & Updates', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                    subtitle: Text('AI Director, Trend Lab, Competitor Analyzer, Library & more', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 20, color: AppTheme.textMuted),
+                    onTap: () => context.push('/more-info'),
+                  ),
                 ),
-                Divider(height: 16),
-                _updateItem(
-                  '📱 Real-Time Channel Previews',
-                  'Interactive pixel-faithful previews for Instagram, YouTube Shorts, LinkedIn, and Facebook inside the post composer.',
-                ),
-                Divider(height: 16),
-                _updateItem(
-                  '🤖 AI Autopilot Content Calendar',
-                  'Multi-agent planner writes 30-day cross-platform schedules. Single-piece AI rewrite allows custom prompts on any calendar piece.',
-                ),
-                Divider(height: 16),
-                _updateItem(
-                  '🎨 Brand Consciousness & Cloudflare R2',
-                  'Full brand DNA management with direct logo upload to Cloudflare R2, hex palettes, typography, and viral cinematic caption styles.',
-                ),
-                Divider(height: 16),
-                _updateItem(
-                  '🔗 Client Magic Link Approvals',
-                  'Public client review portal with no-login required, allowing clients to leave feedback and approve entire content calendars in batch.',
-                ),
+                const Divider(height: 16),
+                const Text('180 Social Studio', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                const SizedBox(height: 2),
+                Text('Version 1.0.0 (Build 180) · Production', style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
               ],
             ),
           ),
 
-          SizedBox(height: 24),
+          const SizedBox(height: 24),
 
           // Section: Account & Security
           _sectionHeader(context, 'Account & Privacy', Icons.shield_outlined),
           SizedBox(height: 8),
           Container(
             padding: EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Theme.of(context).dividerColor),
-            ),
+            decoration: AppDecorations.card(color: Theme.of(context).cardColor, borderColor: Theme.of(context).dividerColor, radius: AppRadius.lg),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -495,18 +451,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   Text('${session.user.email} • ${session.company.name}', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
                   Divider(height: 24),
                 ],
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.delete_forever_rounded, color: AppTheme.error),
-                  title: Text('Delete Account & Data', style: TextStyle(color: AppTheme.error, fontWeight: FontWeight.w600)),
-                  subtitle: Text('Permanently delete account, published data, and tenant workspace.'),
-                  trailing: Icon(Icons.arrow_forward_ios_rounded, size: 14),
-                  onTap: () async {
-                    final uri = Uri.parse('https://180workspace.com/account-delete');
-                    if (await canLaunchUrl(uri)) {
-                      await launchUrl(uri, mode: LaunchMode.externalApplication);
-                    }
-                  },
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.delete_forever_rounded, color: AppTheme.error),
+                    title: Text('Delete Account & Data', style: TextStyle(color: AppTheme.error, fontWeight: FontWeight.w600)),
+                    subtitle: Text('Permanently delete account, published data, and tenant workspace.'),
+                    trailing: Icon(Icons.arrow_forward_ios_rounded, size: 14),
+                    onTap: () async {
+                      final uri = Uri.parse('https://180workspace.com/account-delete');
+                      if (await canLaunchUrl(uri)) {
+                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      }
+                    },
+                  ),
                 ),
               ],
             ),
@@ -622,10 +581,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               if (aiState.isByokConnected)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppTheme.success.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                  decoration: AppDecorations.statusBanner(AppTheme.success, radius: AppRadius.sm),
                   child: Text(
                     'Verified',
                     style: TextStyle(
@@ -738,10 +694,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               if (activeLocal != null)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primary.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                  decoration: AppDecorations.statusBanner(AppTheme.primary, radius: AppRadius.sm),
                   child: Text(
                     activeLocal.spec.modelLabel,
                     style: TextStyle(
@@ -809,11 +762,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _card(BuildContext context, Widget child) => Container(
-        padding: EdgeInsets.all(16),
-        decoration: BoxDecoration(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: AppDecorations.card(
           color: Theme.of(context).cardColor,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Theme.of(context).dividerColor),
+          borderColor: Theme.of(context).dividerColor,
+          radius: AppRadius.lg,
         ),
         child: child,
       );
@@ -918,11 +871,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   SizedBox(width: 6),
                   Container(
                     padding: EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                    decoration: BoxDecoration(
-                      color: AppTheme.surfaceElevated,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: AppTheme.border),
-                    ),
+                    decoration: AppDecorations.elevatedCard(radius: 6),
                     child: Text(
                       '($sessionCount times)',
                       style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
@@ -936,11 +885,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             SizedBox(width: 6),
             Container(
               padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppTheme.primary.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: AppTheme.primary.withValues(alpha: 0.5)),
-              ),
+              decoration: AppDecorations.statusBanner(AppTheme.primary, radius: 6),
               child: Text('THIS DEVICE', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppTheme.primary)),
             ),
           ],
@@ -967,20 +912,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               tooltip: 'Revoke device',
               onPressed: () => _revokeDevice(deviceId, label, sessionCount: sessionCount),
             ),
-    );
-  }
-
-  Widget _updateItem(String title, String description) {
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-          SizedBox(height: 3),
-          Text(description, style: TextStyle(fontSize: 12, color: AppTheme.textSecondary, height: 1.35)),
-        ],
-      ),
     );
   }
 }

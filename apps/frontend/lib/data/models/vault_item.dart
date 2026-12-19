@@ -56,7 +56,7 @@ class VaultFolder {
   VaultFolder({
     required this.id,
     required this.name,
-    this.colorValue = 0xFF4F46E5, // Default Indigo
+    this.colorValue = 0xFF18181B, // Monochrome default
     this.parentId,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -98,7 +98,7 @@ class VaultFolder {
   factory VaultFolder.fromJson(Json j) => VaultFolder(
         id: jStrOr(j['id'], ''),
         name: jStrOr(j['name'], 'Untitled folder'),
-        colorValue: jInt(j['colorValue']) ?? 0xFF4F46E5,
+        colorValue: jInt(j['colorValue']) ?? 0xFF18181B,
         parentId: jStr(j['parentId']),
         createdAt: jDate(j['createdAt']),
         updatedAt: jDate(j['updatedAt']),

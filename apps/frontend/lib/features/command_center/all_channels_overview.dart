@@ -336,11 +336,7 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
   Widget _buildAttentionBanner(BuildContext context, List<dynamic> accounts) {
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppTheme.warning.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.warning.withValues(alpha: 0.4)),
-      ),
+      decoration: AppDecorations.statusBanner(AppTheme.warning, radius: AppRadius.md),
       child: Row(
         children: [
           Icon(Icons.warning_amber_rounded, color: AppTheme.warning, size: 20),
@@ -429,11 +425,7 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        decoration: BoxDecoration(
-          color: AppTheme.surfaceElevated,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppTheme.border),
-        ),
+        decoration: AppDecorations.elevatedCard(radius: AppRadius.md),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -461,10 +453,7 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
         children: [
           Container(
             padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppTheme.warning.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(8),
-            ),
+            decoration: AppDecorations.iconBadge(AppTheme.warning, radius: AppRadius.sm),
             child: Icon(Icons.rate_review_outlined, color: AppTheme.warning, size: 18),
           ),
           const SizedBox(width: 10),
@@ -501,11 +490,7 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
   }) {
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.border),
-      ),
+      decoration: AppDecorations.card(radius: AppRadius.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -513,10 +498,7 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
             children: [
               Container(
                 padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppTheme.accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10),
-                ),
+                decoration: AppDecorations.iconBadge(AppTheme.accent, radius: 10),
                 child: Icon(Icons.auto_stories_rounded, color: AppTheme.accent, size: 20),
               ),
               const SizedBox(width: 12),
@@ -538,9 +520,9 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: scriptsLeft == 0 ? AppTheme.success.withValues(alpha: 0.15) : AppTheme.primary.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
+                decoration: AppDecorations.statusBanner(
+                  scriptsLeft == 0 ? AppTheme.success : AppTheme.primary,
+                  radius: AppRadius.md,
                 ),
                 child: Text(
                   '$scriptsDone / $target Target',
@@ -677,11 +659,7 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
   Widget _kpiCard(String label, String value, IconData icon, Color color, {String? subtitle}) {
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.border),
-      ),
+      decoration: AppDecorations.card(radius: AppRadius.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -822,10 +800,7 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppTheme.success.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
+                          decoration: AppDecorations.statusBanner(AppTheme.success, radius: 6),
                           child: Text(
                             hasAchievedMilestone ? 'RISING' : 'TRACKING',
                             style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: AppTheme.success),
@@ -848,10 +823,7 @@ class _AllChannelsOverviewState extends ConsumerState<AllChannelsOverview> {
               if (topPostViews > 0)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surfaceElevated,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                  decoration: AppDecorations.elevatedCard(radius: AppRadius.sm),
                   child: Text(
                     '${topPostViews >= 1000 ? '${(topPostViews / 1000).toStringAsFixed(1)}K' : topPostViews} views',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),

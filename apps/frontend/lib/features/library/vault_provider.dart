@@ -36,7 +36,7 @@ class VaultFoldersNotifier extends AsyncNotifier<List<VaultFolder>> {
 
   Future<VaultFolder> createFolder({
     required String name,
-    int colorValue = 0xFF4F46E5,
+    int colorValue = 0xFF18181B,
     String? parentId,
   }) async {
     final current = state.valueOrNull ?? [];

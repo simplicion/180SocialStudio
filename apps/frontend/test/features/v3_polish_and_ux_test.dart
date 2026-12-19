@@ -15,6 +15,7 @@ import 'package:social_studio_mobile/core/ai/local_model_manager.dart';
 import 'package:social_studio_mobile/core/native_engine/device_media_handoff_service.dart';
 import 'package:social_studio_mobile/core/storage/key_value_store.dart';
 import 'package:social_studio_mobile/data/models/vault_item.dart';
+import 'package:social_studio_mobile/features/command_center/channel_analytics_sheet.dart';
 import 'package:social_studio_mobile/features/info/more_info_screen.dart';
 import 'package:social_studio_mobile/features/library/vault_provider.dart';
 import 'package:social_studio_mobile/features/studio/teleprompter_setup_sheet.dart';
@@ -227,20 +228,84 @@ void main() {
     expect(find.text('What Instagram Rewards'), findsNothing);
   });
 
-  appTest('LibraryScreen displays 4-column monochrome folder grid and long-press sheet', (tester) async {
+  appTest('LibraryScreen displays 4-column monochrome folder grid, full-screen folder view without bottom nav, and video export options', (tester) async {
+    final defaultFolder = VaultFolder(id: 'f0', name: 'Mono Check');
+    expect(defaultFolder.colorValue, 0xFF18181B);
+
     final h = await pumpApp(tester, seededBackend(), location: '/library');
+    late VaultFolder created;
     for (var i = 1; i <= 4; i++) {
-      await h.container.read(vaultFoldersProvider.notifier).createFolder(name: 'Folder $i');
+      final f = await h.container.read(vaultFoldersProvider.notifier).createFolder(name: 'Folder $i');
+      if (i == 1) created = f;
     }
+    await h.container.read(vaultItemsProvider.notifier).addItem(
+          folderId: created.id,
+          name: 'Take 1.mp4',
+          type: VaultItemType.video,
+          localPath: '/tmp/take1.mp4',
+        );
     await settle(tester);
 
     expect(find.text('Folder 1'), findsOneWidget);
     expect(find.text('Folder 4'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
 
     await tester.longPress(find.text('Folder 1'));
     await settle(tester);
     expect(find.text('Shoot with Teleprompter'), findsOneWidget);
     expect(find.text('Rename Folder'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Rename Folder'))).pop();
+    await settle(tester);
+
+    // Entering a folder switches to full-screen view (no bottom NavigationBar, no Vault Root)
+    await tester.tap(find.text('Folder 1'));
+    await settle(tester);
+    expect(find.text('Vault Root'), findsNothing);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.text('Take 1.mp4'), findsOneWidget);
+
+    // Tapping video item shows Open in Instagram Edits & Share / Open in Other App
+    await tester.tap(find.text('Take 1.mp4'));
+    await settle(tester);
+    expect(find.text('Open in Instagram Edits'), findsOneWidget);
+    expect(find.text('Share / Open in Other App'), findsOneWidget);
+  });
+
+  appTest('Home screen hides Overview, In progress, and hardcoded 12 days left text', (tester) async {
+    await pumpApp(tester, seededBackend(), location: '/home');
+    await settle(tester);
+
+    expect(find.text('Overview'), findsNothing);
+    expect(find.text('In progress'), findsNothing);
+    expect(find.textContaining('12 days left'), findsNothing);
+  });
+
+  appTest('ChannelAnalyticsSheet shows clean disconnected state and /command-center redirects to analytics', (tester) async {
+    final b = seededBackend()
+      ..json('GET', '$sm/projects/:id/analytics', {'success': true, 'analytics': {'postsPublished': 0}})
+      ..json('GET', '$sm/platform-team/:platform/overview', {
+        'success': true,
+        'data': {'platform': 'instagram', 'connected': false, 'accounts': []},
+      });
+    await pumpApp(tester, b, location: '/command-center');
+    await settle(tester);
+
+    // Redirected from legacy Command Center into merged Analytics
+    expect(find.text('Analytics'), findsWidgets);
+
+    final ctx = tester.element(find.byType(Scaffold).last);
+    showChannelAnalyticsSheet(
+      ctx,
+      platform: 'instagram',
+      projectId: 'p1',
+      projectName: 'Demo Brand',
+    );
+    await settle(tester);
+
+    expect(find.text('Instagram'), findsWidgets);
+    expect(find.text('No Instagram account connected'), findsOneWidget);
+    expect(find.text('Connect Instagram'), findsOneWidget);
+    expect(find.text('24h AI Agent'), findsNothing);
   });
 }
 
