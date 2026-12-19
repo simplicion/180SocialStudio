@@ -1,4 +1,3 @@
-import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,16 +10,16 @@ import '../../core/theme/app_theme.dart';
 import '../auth/auth_provider.dart';
 import '../auth/auth_repository.dart';
 
-/// Shown when the creator needs to subscribe, recharge, or when trial has expired.
-/// Features a switcher between "Monthly Plan" ($20/mo) and "Recharge & Use Pass" ($0.71/day).
-/// Opens the 180 Pay checkout directly in-app via PayBottomSheet.
+/// Shown when the creator needs to recharge custom days or unlock the monthly plan.
+/// Opens the 180 Pay checkout directly in-app via PayBottomSheet and verifies
+/// settlement with the backend so access unlocks immediately on payment & app launch.
 class FeatureLockView extends ConsumerStatefulWidget {
   const FeatureLockView({super.key});
 
   static (String, String) copyFor(LockReason? reason) => switch (reason) {
         LockReason.subscriptionExpired => (
             '3-Day Free Trial Expired',
-            'Your free trial has ended. Subscribe monthly or recharge for flexible days to unlock full creator access.'
+            'Slide to choose custom days or drag to 28-30 days for the \$20/month plan.'
           ),
         LockReason.companySuspended => (
             'Workspace Suspended',
@@ -32,7 +31,7 @@ class FeatureLockView extends ConsumerStatefulWidget {
           ),
         _ => (
             'Unlock 180 Social Studio',
-            'Choose a creator plan or flexible daily recharge to continue creating content.'
+            'Choose custom days or slide all the way to 30 days for \$20/month.'
           ),
       };
 
@@ -41,33 +40,23 @@ class FeatureLockView extends ConsumerStatefulWidget {
 }
 
 class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
-  int _selectedTab = 0; // 0: Monthly Subscription, 1: Recharge & Use Pass
   int _selectedDays = 7;
   bool _isLoadingCheckout = false;
-  String? _activeCheckoutType;
-  late final PageController _pageController;
 
-  @override
-  void initState() {
-    super.initState();
-    _pageController = PageController(initialPage: _selectedTab);
-  }
-
-  @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
+  bool get _isMonthlyTier => _selectedDays >= 28;
 
   double _calculateRechargeAmount(int days) {
-    // $20 for 28 days = $0.714285... per day
+    if (days >= 28) return 20.0;
     return ((days * 20.0 / 28.0) * 100).round() / 100.0;
   }
 
-  Future<void> _handleCheckout(String type, {int? days}) async {
+  Future<void> _handleCheckout() async {
+    final isMonthly = _isMonthlyTier;
+    final type = isMonthly ? 'monthly' : 'recharge';
+    final days = isMonthly ? 30 : _selectedDays;
+
     setState(() {
       _isLoadingCheckout = true;
-      _activeCheckoutType = type;
     });
 
     try {
@@ -89,29 +78,36 @@ class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
         returnUrl: AppConfig.oauthRedirectUri,
       );
 
-      // Verify 180 Pay session settlement immediately before refreshing entitlement
+      // Verify 180 Pay session settlement (with brief retry for async payment capture)
       final sid = checkout.sessionId;
+      var verifiedPaid = paid;
       if (sid != null && sid.isNotEmpty) {
-        try {
-          await api.verifyBillingSession(sid);
-        } catch (_) {}
+        for (var attempt = 0; attempt < 2; attempt++) {
+          try {
+            final res = await api.verifyBillingSession(sid);
+            if (res['settled'] == true) {
+              verifiedPaid = true;
+              break;
+            }
+          } catch (_) {}
+          if (attempt == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 1200));
+          }
+        }
       }
 
-      if (paid) {
+      if (verifiedPaid) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text('🎉 Payment successful! Creator access unlocked.'),
+              content: const Text('Payment successful. Creator access unlocked.'),
               backgroundColor: AppTheme.success,
               duration: const Duration(seconds: 4),
             ),
           );
         }
-        await ref.read(sessionProvider.notifier).refreshEntitlement();
-      } else {
-        // Refresh entitlement in case webhook updated account status before modal was closed
-        await ref.read(sessionProvider.notifier).refreshEntitlement();
       }
+      await ref.read(sessionProvider.notifier).refreshEntitlement();
     } catch (e) {
       // Graceful fallback to external application browser if in-app bottom sheet fails
       try {
@@ -148,7 +144,6 @@ class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
       if (mounted) {
         setState(() {
           _isLoadingCheckout = false;
-          _activeCheckoutType = null;
         });
       }
     }
@@ -298,54 +293,10 @@ class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
                   ),
                 ],
 
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
 
-                // ─── Carousel Page Indicator Dots ───────────────────────────
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _buildPageDot(
-                      index: 0,
-                      activeColor: AppTheme.primary,
-                      isActive: _selectedTab == 0,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildPageDot(
-                      index: 1,
-                      activeColor: AppTheme.accent,
-                      isActive: _selectedTab == 1,
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 14),
-
-                // ─── Swipeable Pricing Cards (PageView) ──────────────────────
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 260),
-                  curve: Curves.easeOutCubic,
-                  height: _selectedTab == 0 ? 465 : 510,
-                  child: ScrollConfiguration(
-                    behavior: ScrollConfiguration.of(context).copyWith(
-                      dragDevices: {
-                        PointerDeviceKind.touch,
-                        PointerDeviceKind.mouse,
-                        PointerDeviceKind.trackpad,
-                      },
-                    ),
-                    child: PageView(
-                      controller: _pageController,
-                      physics: const BouncingScrollPhysics(),
-                      onPageChanged: (index) {
-                        setState(() => _selectedTab = index);
-                      },
-                      children: [
-                        _buildMonthlyCard(),
-                        _buildRechargeCard(rechargeCost),
-                      ],
-                    ),
-                  ),
-                ),
+                // Single Unified Recharge & Monthly Slider Card
+                _buildUnifiedPlanCard(rechargeCost),
                 const SizedBox(height: 24),
               ],
             ),
@@ -358,175 +309,33 @@ class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
 );
   }
 
-  Widget _buildPageDot({
-    required int index,
-    required Color activeColor,
-    required bool isActive,
-  }) {
-    return GestureDetector(
-      onTap: () {
-        setState(() => _selectedTab = index);
-        _pageController.animateToPage(
-          index,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOutCubic,
-        );
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        width: isActive ? 24 : 8,
-        height: 8,
-        decoration: BoxDecoration(
-          color: isActive ? activeColor : AppTheme.border,
-          borderRadius: BorderRadius.circular(4),
-          boxShadow: isActive
-              ? [
-                  BoxShadow(
-                    color: activeColor.withValues(alpha: 0.4),
-                    blurRadius: 6,
-                    offset: const Offset(0, 1),
-                  ),
-                ]
-              : null,
-        ),
-      ),
-    );
-  }
+  Widget _buildUnifiedPlanCard(double rechargeCost) {
+    final isMonthly = _isMonthlyTier;
+    final activeColor = isMonthly ? AppTheme.primary : AppTheme.accent;
+    final priceLabel = isMonthly ? '\$20.00 / mo' : '\$${rechargeCost.toStringAsFixed(2)}';
+    final slideLabel = isMonthly
+        ? 'Slide for Monthly — \$20/mo'
+        : 'Slide to Pay — \$${rechargeCost.toStringAsFixed(2)}';
 
-  Widget _buildMonthlyCard() {
-    return Container(
-      key: const ValueKey('monthly_card'),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      key: const ValueKey('unified_recharge_card'),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.primary, width: 1.5),
+        border: Border.all(color: activeColor.withValues(alpha: 0.7), width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: AppTheme.primary.withValues(alpha: 0.12),
-            blurRadius: 18,
-            offset: const Offset(0, 4),
+            color: activeColor.withValues(alpha: 0.12),
+            blurRadius: 20,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
-      child: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primary,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Text(
-                      'MOST POPULAR',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Cancel anytime',
-                  style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  '\$20',
-                  style: TextStyle(
-                    fontSize: 32,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                Text(
-                  ' / month',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Direct monthly creator subscription. Automatic recurring billing via 180 Subscriptions.',
-              style: TextStyle(fontSize: 13, color: AppTheme.textSecondary, height: 1.3),
-            ),
-            const SizedBox(height: 14),
-            const _FeatureItem(text: 'Full unlimited project & video creation'),
-            const _FeatureItem(text: 'AI Script Director & timeline editor'),
-            const _FeatureItem(text: 'Autonomous Autopilot & social scheduling'),
-            const _FeatureItem(text: 'Direct publishing to Instagram, YouTube & LinkedIn'),
-            const SizedBox(height: 16),
-            _SlideToPayButton(
-              label: 'Slide to Subscribe — \$20/mo',
-              hint: '👉 Slide handle right or tap to activate with 180 Pay',
-              accentColor: AppTheme.primary,
-              icon: Icons.bolt_rounded,
-              isLoading: _isLoadingCheckout && _activeCheckoutType == 'monthly',
-              onSlideComplete: () => _handleCheckout('monthly'),
-            ),
-            const SizedBox(height: 10),
-            Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.shield_outlined, size: 12, color: AppTheme.textMuted),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      'Opens in-app 180 Pay bottom sheet · Instant activation',
-                      style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRechargeCard(double rechargeCost) {
-    return Container(
-      key: const ValueKey('recharge_card'),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.6), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: AppTheme.accent.withValues(alpha: 0.08),
-            blurRadius: 18,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -535,14 +344,16 @@ class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: AppTheme.accent.withValues(alpha: 0.15),
+                    color: activeColor.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.accent.withValues(alpha: 0.4)),
+                    border: Border.all(color: activeColor.withValues(alpha: 0.45)),
                   ),
                   child: Text(
-                    'PAY AS YOU GO',
+                    isMonthly ? 'MONTHLY PLAN' : 'PAY AS YOU GO',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: AppTheme.accent,
+                      color: activeColor,
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.8,
@@ -551,105 +362,54 @@ class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                '~ \$0.71 / day',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.accent,
+              Flexible(
+                child: Text(
+                  isMonthly ? '30 Days Full Access' : '~ \$0.71 / day',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: activeColor,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
           Text(
-            'Recharge & Use Pass',
+            isMonthly ? 'Monthly Creator Plan' : 'Recharge & Use Pass',
             style: TextStyle(
-              fontSize: 18,
+              fontSize: 19,
               fontWeight: FontWeight.bold,
               color: AppTheme.textPrimary,
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            'Slide to choose how many days you need. Based on \$20 for 28 days with no ongoing commitment.',
-            style: TextStyle(fontSize: 13, color: AppTheme.textSecondary, height: 1.3),
+            isMonthly
+                ? 'Full unlimited studio access unlocked at \$20.00 per month.'
+                : 'Choose custom days below, or slide up to 28-30 days for the \$20/month plan.',
+            style: TextStyle(fontSize: 13, color: AppTheme.textSecondary, height: 1.35),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
 
-          // Days duration selector with badge
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  'Duration:',
-                  style: TextStyle(fontSize: 14, color: AppTheme.textPrimary, fontWeight: FontWeight.w500),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppTheme.accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.accent.withValues(alpha: 0.35)),
-                ),
-                child: Text(
-                  '$_selectedDays Day${_selectedDays > 1 ? 's' : ''}',
-                  style: TextStyle(
-                    color: AppTheme.accent,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // Hint badge for the duration slider
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(
-              color: AppTheme.accent.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.accent.withValues(alpha: 0.2)),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.tune_rounded, size: 14, color: AppTheme.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Slide the bar below to customize days (1 to 28 days)',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppTheme.textSecondary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          // Duration Slider
+          // Days Slider (1 to 30 days)
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
-              activeTrackColor: AppTheme.accent,
+              activeTrackColor: activeColor,
               inactiveTrackColor: AppTheme.border,
-              thumbColor: AppTheme.accent,
-              overlayColor: AppTheme.accent.withValues(alpha: 0.2),
-              trackHeight: 6,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
+              thumbColor: Colors.white,
+              overlayColor: activeColor.withValues(alpha: 0.22),
+              trackHeight: 7,
+              thumbShape: _GlowingSliderThumbShape(ringColor: activeColor),
             ),
             child: Slider(
+              key: const Key('lock.daysSlider'),
               value: _selectedDays.toDouble(),
               min: 1,
-              max: 28,
-              divisions: 27,
+              max: 30,
+              divisions: 29,
               onChanged: (val) {
                 setState(() {
                   _selectedDays = val.round();
@@ -662,20 +422,36 @@ class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('1 Day (\$0.71)', style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
-                Text('28 Days (\$20.00)', style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                Flexible(
+                  child: Text(
+                    '1 Day (\$0.71)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    '30 Days (\$20/mo)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                  ),
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
-          // Dynamic total amount display box
+          // Summary Box (shows selected days OR automatic Monthly Plan at 28-30 days)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
               color: AppTheme.surfaceElevated,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppTheme.border),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: activeColor.withValues(alpha: 0.25)),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -685,14 +461,17 @@ class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Total Recharge',
+                        isMonthly ? 'Monthly Plan' : 'Custom Access',
                         style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
                       ),
+                      const SizedBox(height: 2),
                       Text(
-                        '$_selectedDays Days Access',
+                        isMonthly
+                            ? '30 Days Full Access'
+                            : '$_selectedDays Day${_selectedDays > 1 ? 's' : ''} Access',
                         style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
                           color: AppTheme.textPrimary,
                         ),
                       ),
@@ -701,11 +480,11 @@ class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '\$${rechargeCost.toStringAsFixed(2)}',
+                  priceLabel,
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w900,
-                    color: AppTheme.accent,
+                    color: activeColor,
                   ),
                 ),
               ],
@@ -715,23 +494,24 @@ class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
           const SizedBox(height: 16),
 
           _SlideToPayButton(
-            label: 'Slide to Recharge — \$${rechargeCost.toStringAsFixed(2)}',
-            hint: '👉 Slide handle right or tap to activate $_selectedDays-day pass',
-            accentColor: AppTheme.accent,
-            icon: Icons.calendar_today_rounded,
-            isLoading: _isLoadingCheckout && _activeCheckoutType == 'recharge',
-            onSlideComplete: () => _handleCheckout('recharge', days: _selectedDays),
+            label: slideLabel,
+            hint: isMonthly
+                ? 'Slide handle right or tap to subscribe at \$20/month'
+                : 'Slide handle right or tap to activate $_selectedDays-day pass',
+            accentColor: activeColor,
+            isLoading: _isLoadingCheckout,
+            onSlideComplete: _handleCheckout,
           ),
           const SizedBox(height: 10),
           Center(
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.bolt_rounded, size: 12, color: AppTheme.textMuted),
+                Icon(Icons.shield_outlined, size: 12, color: AppTheme.textMuted),
                 const SizedBox(width: 4),
                 Flexible(
                   child: Text(
-                    'Opens in-app 180 Pay bottom sheet · No recurring charge',
+                    'Opens in-app 180 Pay checkout · Instant activation',
                     style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -741,38 +521,48 @@ class _FeatureLockViewState extends ConsumerState<FeatureLockView> {
           ),
         ],
       ),
-    ),
-  );
+    );
   }
 }
 
+class _GlowingSliderThumbShape extends SliderComponentShape {
+  const _GlowingSliderThumbShape({required this.ringColor});
 
-
-class _FeatureItem extends StatelessWidget {
-  const _FeatureItem({required this.text});
-  final String text;
+  final Color ringColor;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.check_circle_rounded, size: 16, color: AppTheme.success),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                fontSize: 13,
-                color: AppTheme.textSecondary,
-                height: 1.25,
-              ),
-            ),
-          ),
-        ],
-      ),
+  Size getPreferredSize(bool isEnabled, bool isDiscrete) => const Size(24, 24);
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset center, {
+    required Animation<double> activationAnimation,
+    required Animation<double> enableAnimation,
+    required bool isDiscrete,
+    required TextPainter labelPainter,
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required TextDirection textDirection,
+    required double value,
+    required double textScaleFactor,
+    required Size sizeWithOverflow,
+  }) {
+    final canvas = context.canvas;
+    canvas.drawCircle(
+      center,
+      13,
+      Paint()..color = ringColor.withValues(alpha: 0.22),
+    );
+    canvas.drawCircle(
+      center,
+      9.5,
+      Paint()..color = ringColor,
+    );
+    canvas.drawCircle(
+      center,
+      5.5,
+      Paint()..color = Colors.white,
     );
   }
 }
@@ -785,7 +575,6 @@ class _SlideToPayButton extends StatefulWidget {
     required this.label,
     required this.hint,
     required this.accentColor,
-    required this.icon,
     required this.isLoading,
     required this.onSlideComplete,
   });
@@ -793,7 +582,6 @@ class _SlideToPayButton extends StatefulWidget {
   final String label;
   final String hint;
   final Color accentColor;
-  final IconData icon;
   final bool isLoading;
   final VoidCallback onSlideComplete;
 
@@ -974,7 +762,7 @@ class _SlideToPayButtonState extends State<_SlideToPayButton>
                     // Centered Text Label & Shimmer Chevrons
                     Center(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 50),
+                        padding: const EdgeInsets.only(left: 54, right: 16),
                         child: AnimatedBuilder(
                           animation: _shimmerController,
                           builder: (context, child) {
@@ -992,15 +780,14 @@ class _SlideToPayButtonState extends State<_SlideToPayButton>
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        fontSize: 14,
+                                        fontSize: 13.5,
                                         fontWeight: FontWeight.w700,
                                         color: Colors.white,
-                                        letterSpacing: 0.3,
+                                        letterSpacing: 0.2,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  // Animated shimmer chevrons
+                                  const SizedBox(width: 6),
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: List.generate(3, (i) {
@@ -1036,16 +823,20 @@ class _SlideToPayButtonState extends State<_SlideToPayButton>
                           shape: BoxShape.circle,
                           gradient: LinearGradient(
                             colors: [
+                              Color.lerp(widget.accentColor, Colors.white, 0.28)!,
                               widget.accentColor,
-                              Color.lerp(widget.accentColor, Colors.white, 0.2)!,
                             ],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.45),
+                            width: 1.2,
+                          ),
                           boxShadow: [
                             BoxShadow(
-                              color: widget.accentColor.withValues(alpha: 0.5),
-                              blurRadius: 10,
+                              color: widget.accentColor.withValues(alpha: 0.55),
+                              blurRadius: 12,
                               offset: const Offset(0, 2),
                             ),
                           ],
@@ -1063,8 +854,8 @@ class _SlideToPayButtonState extends State<_SlideToPayButton>
                               : Icon(
                                   _isCompleted
                                       ? Icons.check_rounded
-                                      : widget.icon,
-                                  size: 22,
+                                      : Icons.arrow_forward_rounded,
+                                  size: 21,
                                   color: Colors.white,
                                 ),
                         ),

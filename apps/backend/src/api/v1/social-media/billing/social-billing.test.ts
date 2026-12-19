@@ -116,16 +116,18 @@ test('handleWebhook verifies X-180-Signature HMAC SHA-256 and rejects invalid si
     }
 });
 
-test('verifyCheckoutSession polls 180 Core and activates pass once settled', async () => {
+test('verifyCheckoutSession polls 180 Core and activates pass once settled (including CAPTURED / isPaid)', async () => {
     const dbStub = stubCompanyDb();
     const origFetch = globalThis.fetch;
 
     globalThis.fetch = (async () =>
         new Response(
             JSON.stringify({
-                status: 'paid',
-                amount: 5.0,
-                metadata: { userId: 'user_1', companyId: 'test_company_1', type: 'recharge', days: 7 },
+                success: true,
+                status: 'CAPTURED',
+                isPaid: true,
+                transactionId: 'pay_180_test_1',
+                returnUrl: 'workspace180://oauth/callback',
             }),
             { status: 200, headers: { 'Content-Type': 'application/json' } }
         )) as any;
@@ -133,10 +135,73 @@ test('verifyCheckoutSession polls 180 Core and activates pass once settled', asy
     try {
         const res = await SocialBillingService.verifyCheckoutSession('cs_test_99', 'user_1', 'test_company_1');
         assert.equal(res.settled, true);
-        assert.equal(res.pass.type, 'recharge');
-        assert.equal(res.pass.days, 7);
+        assert.equal(res.pass.type, 'monthly');
+        assert.equal(res.pass.days, 30);
+
+        // Idempotent second call with same sessionId must NOT stack another 30 days
+        const prevExpiry = res.pass.expiresAt;
+        const res2 = await SocialBillingService.verifyCheckoutSession('cs_test_99', 'user_1', 'test_company_1');
+        assert.equal(res2.settled, true);
+        assert.equal(res2.pass.expiresAt, prevExpiry);
     } finally {
         globalThis.fetch = origFetch;
+        dbStub.restore();
+    }
+});
+
+test('getBillingStatus auto-reconciles pending 180 Pay sessions from server', async () => {
+    const dbStub = stubCompanyDb();
+    dbStub.companyRecord.metadata = {
+        pendingCheckoutSessions: [
+            {
+                sessionId: 'cs_pending_abc',
+                userId: 'user_1',
+                companyId: 'test_company_1',
+                type: 'monthly',
+                days: 30,
+                amount: 20,
+                createdAt: new Date().toISOString(),
+            },
+        ],
+    };
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+        new Response(
+            JSON.stringify({ success: true, status: 'CAPTURED', isPaid: true }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )) as any;
+
+    try {
+        const st = await SocialBillingService.getBillingStatus('user_1', 'test_company_1');
+        assert.equal(st.canAccess, true);
+        assert.equal(st.hasActiveSubscription, true);
+        assert.equal(dbStub.companyRecord.metadata.pendingCheckoutSessions.length, 0);
+    } finally {
+        globalThis.fetch = origFetch;
+        dbStub.restore();
+    }
+});
+
+test('createCheckout converts >= 28 days automatically to $20 monthly plan', async () => {
+    const dbStub = stubCompanyDb();
+    const origFetch = globalThis.fetch;
+    const origId = process.env['180_CLIENT_ID'];
+    const origSecret = process.env['180_CLIENT_SECRET'];
+    delete process.env['180_CLIENT_ID'];
+    delete process.env['180_CLIENT_SECRET'];
+
+    try {
+        const co = await SocialBillingService.createCheckout('user_1', 'test_company_1', 'u@example.com', {
+            type: 'recharge',
+            days: 30,
+        });
+        assert.equal(co.type, 'monthly');
+        assert.equal(co.days, 30);
+        assert.equal(co.amount, 20.0);
+    } finally {
+        globalThis.fetch = origFetch;
+        if (origId !== undefined) process.env['180_CLIENT_ID'] = origId;
+        if (origSecret !== undefined) process.env['180_CLIENT_SECRET'] = origSecret;
         dbStub.restore();
     }
 });

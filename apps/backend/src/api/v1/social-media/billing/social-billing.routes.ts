@@ -5,8 +5,14 @@ import { SocialBillingService } from './social-billing.service';
 const router = Router();
 
 function extractUserFromRequest(req: Request): { id: string; email?: string; companyId?: string } {
+    const headerCompanyId = (req.headers['x-company-id'] || req.headers['x-workspace-id']) as string | undefined;
     const user = (req as any).user;
-    if (user?.id) return user;
+    if (user?.id) {
+        return {
+            ...user,
+            companyId: user.companyId || headerCompanyId,
+        };
+    }
 
     // Resilient fallback to Bearer token decoding if middleware didn't populate req.user
     const authHeader = req.headers.authorization;
@@ -18,13 +24,13 @@ function extractUserFromRequest(req: Request): { id: string; email?: string; com
                 return {
                     id: decoded.id || decoded.userId || decoded.sub || 'creator_user',
                     email: decoded.email,
-                    companyId: decoded.companyId || decoded.tenantId,
+                    companyId: decoded.companyId || decoded.tenantId || decoded.cid || headerCompanyId,
                 };
             }
         } catch (_) {}
     }
 
-    return { id: 'creator_user' };
+    return { id: 'creator_user', companyId: headerCompanyId };
 }
 
 /**
@@ -34,8 +40,8 @@ function extractUserFromRequest(req: Request): { id: string; email?: string; com
 router.get('/status', async (req: Request, res: Response) => {
     try {
         const user = extractUserFromRequest(req);
-        const companyId = user.companyId || (req as any).companyId || user.id;
-        const status = await SocialBillingService.getBillingStatus(user.id, companyId);
+        const companyId = user.companyId || (req as any).companyId;
+        const status = await SocialBillingService.getBillingStatus(user.id, companyId, user.email);
         return res.json({ success: true, ...status });
     } catch (error: any) {
         console.error('[SocialBillingRoutes] Error getting status:', error);
@@ -64,7 +70,7 @@ router.get('/plans', async (req: Request, res: Response) => {
 router.post('/checkout', async (req: Request, res: Response) => {
     try {
         const user = extractUserFromRequest(req);
-        const companyId = user.companyId || (req as any).companyId || user.id;
+        const companyId = user.companyId || (req as any).companyId;
         const userEmail = user.email || `${user.id}@180workspace.com`;
 
         const { type, days, returnUrl } = req.body;
@@ -251,11 +257,12 @@ router.get('/pay-modal', (req: Request, res: Response) => {
 router.get('/sessions/:sessionId/status', async (req: Request, res: Response) => {
     try {
         const user = extractUserFromRequest(req);
-        const companyId = user.companyId || (req as any).companyId || user.id;
+        const companyId = user.companyId || (req as any).companyId;
         const result = await SocialBillingService.verifyCheckoutSession(
             req.params.sessionId,
             user.id,
-            companyId
+            companyId,
+            user.email
         );
         return res.json({ success: true, ...result });
     } catch (error: any) {

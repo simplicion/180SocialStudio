@@ -8,9 +8,11 @@ try {
   const dotenv = require('dotenv');
   const candidateEnvPaths = [
     path.resolve(process.cwd(), '.env'),
+    path.resolve(process.cwd(), 'apps/backend/.env'),
     path.resolve(process.cwd(), 'apps/180-social-studio-backend/.env'),
     path.resolve(__dirname, '../../../.env'),
     path.resolve(__dirname, '../../../../.env'),
+    path.resolve(__dirname, '../../../apps/backend/.env'),
     path.resolve(__dirname, '../../../apps/180-social-studio-backend/.env'),
   ];
   for (const envPath of candidateEnvPaths) {

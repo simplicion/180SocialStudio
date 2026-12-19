@@ -27,9 +27,9 @@ export interface SocialBillingStatus {
 
 export class SocialBillingService {
     /**
-     * Resolves the company entity associated with a given companyId or userId.
+     * Resolves the company entity associated with a given companyId, userId, or email.
      */
-    private static async resolveCompany(companyId?: string, userId?: string): Promise<any> {
+    private static async resolveCompany(companyId?: string, userId?: string, userEmail?: string): Promise<any> {
         const db = prisma as any;
         let company: any = null;
 
@@ -39,17 +39,16 @@ export class SocialBillingService {
             } catch (_) {}
         }
 
-        if (!company && userId) {
+        if (!company && (userId || userEmail)) {
             try {
-                const user = await db.user.findFirst({
-                    where: {
-                        OR: [
-                            { id: userId },
-                            { email: userId.includes('@') ? userId : undefined },
-                        ].filter(Boolean),
-                    },
-                    select: { companyId: true },
-                });
+                const orClauses = [
+                    ...(userId ? [{ id: userId }] : []),
+                    ...(userEmail ? [{ email: userEmail.toLowerCase() }] : []),
+                    ...(userId && userId.includes('@') ? [{ email: userId.toLowerCase() }] : []),
+                ];
+                const user = orClauses.length
+                    ? await db.user.findFirst({ where: { OR: orClauses }, select: { id: true, companyId: true } })
+                    : null;
                 if (user?.companyId) {
                     company = await db.company.findUnique({ where: { id: user.companyId } });
                 }
@@ -64,20 +63,31 @@ export class SocialBillingService {
 
         if (!company) {
             try {
+                const idToUse =
+                    companyId && companyId !== 'undefined' && companyId !== 'null'
+                        ? companyId
+                        : 'default_creator_company';
                 company = await db.company.create({
                     data: {
-                        id: companyId || 'default_creator_company',
-                        name: 'My Workspace',
-                        slug: 'my-workspace',
+                        id: idToUse,
+                        name: userEmail ? `${userEmail.split('@')[0]}'s Studio` : 'My Workspace',
+                        slug: `studio-${Date.now()}`,
                         subscriptionStatus: 'trial',
                     },
                 });
             } catch (_) {
-                company = { id: 'default_creator_company', name: 'My Workspace', metadata: {} };
+                company = { id: companyId || 'default_creator_company', name: 'My Workspace', metadata: {} };
             }
         }
 
         return company;
+    }
+
+    private static isRemoteSessionPaid(data: any): boolean {
+        if (!data || typeof data !== 'object') return false;
+        if (data.isPaid === true) return true;
+        const state = String(data.status || data.paymentStatus || '').toLowerCase();
+        return ['paid', 'completed', 'succeeded', 'active', 'captured'].includes(state);
     }
 
     /**
@@ -85,18 +95,49 @@ export class SocialBillingService {
      * Enforces strict subscription or 24-hour daily pass expiration:
      * Only users with an active monthly subscription or active daily pass can access.
      */
-    static async checkAccess(userId: string, companyId?: string): Promise<SocialBillingStatus> {
-        return this.getBillingStatus(userId, companyId);
+    static async checkAccess(userId: string, companyId?: string, userEmail?: string): Promise<SocialBillingStatus> {
+        return this.getBillingStatus(userId, companyId, userEmail);
     }
 
     /**
      * Retrieves current creator entitlement status with millisecond-exact 24-hour calculation.
+     * Automatically reconciles recent unactivated 180 Pay sessions from 180 Core so users who
+     * finished payment unlock immediately upon opening or refreshing the app.
      */
-    static async getBillingStatus(userId: string, companyId?: string): Promise<SocialBillingStatus> {
-        const company = await this.resolveCompany(companyId, userId);
-        const metadata = (typeof company?.metadata === 'object' && company?.metadata) ? company.metadata : {};
-        const pass = metadata.creatorPass;
+    static async getBillingStatus(userId: string, companyId?: string, userEmail?: string): Promise<SocialBillingStatus> {
+        let company = await this.resolveCompany(companyId, userId, userEmail);
+        let metadata = (typeof company?.metadata === 'object' && company?.metadata) ? company.metadata : {};
+        let pass = metadata.creatorPass;
         const now = Date.now();
+
+        // Auto-reconcile up to 3 recent unactivated checkout sessions if no active pass is recorded yet
+        const hasActiveStoredPass = Boolean(pass?.expiresAt && new Date(pass.expiresAt).getTime() > now);
+        const pendingSessions: Array<any> = Array.isArray(metadata.pendingCheckoutSessions)
+            ? metadata.pendingCheckoutSessions
+            : [];
+        if (!hasActiveStoredPass && pendingSessions.length > 0) {
+            const cutoff = now - 24 * 60 * 60 * 1000;
+            const recentPending = pendingSessions
+                .filter((s) => s?.sessionId && (!s.createdAt || new Date(s.createdAt).getTime() > cutoff))
+                .slice(-3)
+                .reverse();
+            for (const pending of recentPending) {
+                try {
+                    const verified = await this.verifyCheckoutSession(
+                        pending.sessionId,
+                        pending.userId || userId,
+                        company?.id || companyId,
+                        userEmail
+                    );
+                    if (verified.settled) {
+                        company = await this.resolveCompany(company?.id || companyId, userId, userEmail);
+                        metadata = (typeof company?.metadata === 'object' && company?.metadata) ? company.metadata : {};
+                        pass = metadata.creatorPass;
+                        break;
+                    }
+                } catch (_) {}
+            }
+        }
 
         // Check if there is an active creator pass / monthly subscription
         if (pass && pass.expiresAt) {
@@ -159,25 +200,35 @@ export class SocialBillingService {
     /**
      * Activates or extends a creator pass with exact 24-hour daily calculation.
      * Stacks onto existing time if already active so the creator never loses paid hours.
+     * When `sessionId` is provided, activation is strictly idempotent per session.
      */
     static async activatePass(
         userId: string,
         companyId: string | undefined,
-        options: { type: 'monthly' | 'recharge'; days?: number; amount?: number }
+        options: { type: 'monthly' | 'recharge'; days?: number; amount?: number; sessionId?: string; userEmail?: string }
     ) {
         const db = prisma as any;
-        const company = await this.resolveCompany(companyId, userId);
+        const company = await this.resolveCompany(companyId, userId, options.userEmail);
         const now = Date.now();
 
-        const type = options.type === 'monthly' ? 'monthly' : 'recharge';
-        const days = type === 'monthly' ? 30 : Math.max(1, options.days || 1);
+        const currentMeta = (typeof company?.metadata === 'object' && company?.metadata) ? company.metadata : {};
+        const existingPass = currentMeta.creatorPass;
+        const activatedSessionIds: string[] = Array.isArray(existingPass?.activatedSessionIds)
+            ? existingPass.activatedSessionIds
+            : [];
+
+        if (options.sessionId && activatedSessionIds.includes(options.sessionId)) {
+            return existingPass;
+        }
+
+        const requestedDays = Math.max(1, options.days || 1);
+        const isMonthly = options.type === 'monthly' || requestedDays >= 28;
+        const type: 'monthly' | 'recharge' = isMonthly ? 'monthly' : 'recharge';
+        const days = isMonthly ? 30 : requestedDays;
 
         // Exact 24-hour daily calculation:
         // 1 day = 24 * 60 * 60 * 1000 = 86,400,000 ms
         const durationMs = days * 24 * 60 * 60 * 1000;
-
-        const currentMeta = (typeof company?.metadata === 'object' && company?.metadata) ? company.metadata : {};
-        const existingPass = currentMeta.creatorPass;
 
         let startsAt = new Date(now);
         let expiresAt: Date;
@@ -191,14 +242,17 @@ export class SocialBillingService {
             expiresAt = new Date(now + durationMs);
         }
 
-        const calculatedAmount =
-            type === 'monthly'
-                ? 20.0
-                : Math.round(days * (20.0 / 28.0) * 100) / 100.0;
+        const calculatedAmount = isMonthly
+            ? 20.0
+            : Math.round(days * (20.0 / 28.0) * 100) / 100.0;
+
+        const nextSessionIds = options.sessionId
+            ? [...activatedSessionIds, options.sessionId].slice(-50)
+            : activatedSessionIds;
 
         const newPassData = {
             type,
-            days: type === 'monthly' ? 30 : days,
+            days,
             startsAt: startsAt.toISOString(),
             expiresAt: expiresAt.toISOString(),
             amount: options.amount || calculatedAmount,
@@ -206,11 +260,17 @@ export class SocialBillingService {
             status: 'ACTIVE',
             activatedAt: new Date().toISOString(),
             activatedBy: userId,
+            activatedSessionIds: nextSessionIds,
         };
+
+        const remainingPending = Array.isArray(currentMeta.pendingCheckoutSessions)
+            ? currentMeta.pendingCheckoutSessions.filter((s: any) => !options.sessionId || s?.sessionId !== options.sessionId)
+            : [];
 
         const updatedMetadata = {
             ...currentMeta,
             creatorPass: newPassData,
+            pendingCheckoutSessions: remainingPending,
         };
 
         try {
@@ -231,7 +291,7 @@ export class SocialBillingService {
     /**
      * Creates a 180 Pay checkout session via 180 Core (`POST /api/v1/checkout/sessions`)
      * using configured `180_CLIENT_ID` and `180_CLIENT_SECRET`, with resilient local
-     * modal fallback for offline/dev testing.
+     * modal fallback for offline/dev testing. Days >= 28 automatically convert to the $20/mo plan.
      */
     static async createCheckout(
         userId: string,
@@ -239,19 +299,24 @@ export class SocialBillingService {
         userEmail: string | undefined,
         options: { type: 'monthly' | 'recharge'; days?: number; returnUrl?: string }
     ) {
-        const type = options.type === 'recharge' ? 'recharge' : 'monthly';
-        const days = type === 'monthly' ? 30 : Math.max(1, options.days || 1);
-        const amount =
-            type === 'monthly'
-                ? 20.0
-                : Math.round(days * (20.0 / 28.0) * 100) / 100.0;
+        const db = prisma as any;
+        const company = await this.resolveCompany(companyId, userId, userEmail);
+        const resolvedCompanyId = company?.id || companyId;
+
+        const rawDays = options.days ? Math.max(1, options.days) : 30;
+        const isMonthly = options.type === 'monthly' || rawDays >= 28;
+        const type: 'monthly' | 'recharge' = isMonthly ? 'monthly' : 'recharge';
+        const days = isMonthly ? 30 : rawDays;
+        const amount = isMonthly
+            ? 20.0
+            : Math.round(days * (20.0 / 28.0) * 100) / 100.0;
 
         const identityServer = (process.env.IDENTITY_SERVER_URL || 'https://api.180core.cloud').replace(/\/+$/, '');
         const payPortalUrl = (process.env.ONE_EIGHTY_PAY_URL || 'https://pay.vaishora.com').replace(/\/+$/, '');
         const clientId = process.env['180_CLIENT_ID'] || process.env.ONE_EIGHTY_CLIENT_ID;
         const clientSecret = process.env['180_CLIENT_SECRET'] || process.env.ONE_EIGHTY_CLIENT_SECRET;
         const returnUrl = options.returnUrl || '180social://oauth-callback';
-        const title = type === 'monthly' ? '180 Social Studio Creator Monthly' : `Creator Recharge Pass (${days} Days)`;
+        const title = isMonthly ? '180 Social Studio Creator Monthly' : `Creator Custom Pass (${days} Days)`;
 
         if (clientId && clientSecret) {
             try {
@@ -261,15 +326,15 @@ export class SocialBillingService {
                     body: JSON.stringify({
                         client_id: clientId,
                         client_secret: clientSecret,
-                        mode: type === 'monthly' ? 'subscription' : 'payment',
-                        planId: type === 'monthly' ? 'plan_pro_monthly' : 'daily_pass',
-                        billingInterval: type === 'monthly' ? 'MONTHLY' : 'ONE_TIME',
+                        mode: isMonthly ? 'subscription' : 'payment',
+                        planId: isMonthly ? 'plan_pro_monthly' : 'daily_pass',
+                        billingInterval: isMonthly ? 'MONTHLY' : 'ONE_TIME',
                         amount,
                         currency: 'USD',
                         title,
                         customerEmail: userEmail,
                         returnUrl,
-                        metadata: { userId, companyId, type, days },
+                        metadata: { userId, companyId: resolvedCompanyId, userEmail, type, days },
                     }),
                 });
 
@@ -277,6 +342,32 @@ export class SocialBillingService {
                     const remoteData: any = await remoteRes.json();
                     const remoteSessionId = remoteData.sessionId || remoteData.id;
                     if (remoteSessionId) {
+                        // Persist pending session on the company so opening/refreshing the app auto-reconciles it
+                        try {
+                            const curMeta = (typeof company?.metadata === 'object' && company?.metadata) ? company.metadata : {};
+                            const pending = Array.isArray(curMeta.pendingCheckoutSessions)
+                                ? curMeta.pendingCheckoutSessions
+                                : [];
+                            const nextPending = [
+                                ...pending.filter((s: any) => s?.sessionId !== remoteSessionId),
+                                {
+                                    sessionId: remoteSessionId,
+                                    userId,
+                                    companyId: resolvedCompanyId,
+                                    type,
+                                    days,
+                                    amount,
+                                    createdAt: new Date().toISOString(),
+                                },
+                            ].slice(-10);
+                            if (company?.id) {
+                                await db.company.update({
+                                    where: { id: company.id },
+                                    data: { metadata: { ...curMeta, pendingCheckoutSessions: nextPending } },
+                                });
+                            }
+                        } catch (_) {}
+
                         const params = new URLSearchParams({
                             amount: String(amount),
                             currency: 'USD',
@@ -298,6 +389,8 @@ export class SocialBillingService {
                             provider: '180_pay',
                             amount,
                             currency: 'USD',
+                            type,
+                            days,
                         };
                     }
                 } else {
@@ -312,10 +405,12 @@ export class SocialBillingService {
         const sessionId = `sub_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
         // Activate pass only in simulated/dev fallback when 180 Pay is unavailable
-        const activatedPass = await this.activatePass(userId, companyId, {
+        const activatedPass = await this.activatePass(userId, resolvedCompanyId, {
             type,
             days,
             amount,
+            sessionId,
+            userEmail,
         });
 
         const baseUrl = process.env.API_BASE_URL || 'https://api.180workspace.com';
@@ -328,6 +423,8 @@ export class SocialBillingService {
             provider: 'local_fallback',
             amount,
             currency: 'USD',
+            type,
+            days,
             pass: activatedPass,
         };
     }
@@ -335,7 +432,7 @@ export class SocialBillingService {
     /**
      * Polls 180 Core checkout session settlement status and activates pass once settled.
      */
-    static async verifyCheckoutSession(sessionId: string, userId: string, companyId?: string) {
+    static async verifyCheckoutSession(sessionId: string, userId: string, companyId?: string, userEmail?: string) {
         const identityServer = (process.env.IDENTITY_SERVER_URL || 'https://api.180core.cloud').replace(/\/+$/, '');
         const statusRes = await fetch(`${identityServer}/api/v1/checkout/sessions/${encodeURIComponent(sessionId)}/status`, {
             method: 'GET',
@@ -346,16 +443,37 @@ export class SocialBillingService {
         }
         const data: any = await statusRes.json();
         const state = String(data.status || data.paymentStatus || '').toLowerCase();
-        const isSettled = ['paid', 'completed', 'succeeded', 'active'].includes(state);
+        const isSettled = this.isRemoteSessionPaid(data);
 
         let pass: any = null;
         if (isSettled) {
             const meta = data.metadata || {};
-            pass = await this.activatePass(meta.userId || userId, meta.companyId || companyId, {
-                type: meta.type === 'recharge' ? 'recharge' : 'monthly',
-                days: meta.days ? parseInt(String(meta.days), 10) : undefined,
-                amount: data.amount ? Number(data.amount) : undefined,
-            });
+            // Recover stored pending session details in case 180 Core status endpoint omits metadata
+            let storedPending: any = null;
+            try {
+                const company = await this.resolveCompany(meta.companyId || companyId, meta.userId || userId, meta.userEmail || userEmail);
+                const curMeta = (typeof company?.metadata === 'object' && company?.metadata) ? company.metadata : {};
+                if (Array.isArray(curMeta.pendingCheckoutSessions)) {
+                    storedPending = curMeta.pendingCheckoutSessions.find((s: any) => s?.sessionId === sessionId);
+                }
+            } catch (_) {}
+
+            const resolvedType = (meta.type || storedPending?.type) === 'recharge' ? 'recharge' : 'monthly';
+            const resolvedDays = meta.days
+                ? parseInt(String(meta.days), 10)
+                : (storedPending?.days ? parseInt(String(storedPending.days), 10) : undefined);
+
+            pass = await this.activatePass(
+                meta.userId || storedPending?.userId || userId,
+                meta.companyId || storedPending?.companyId || companyId,
+                {
+                    type: resolvedType,
+                    days: resolvedDays,
+                    amount: data.amount ? Number(data.amount) : storedPending?.amount,
+                    sessionId,
+                    userEmail: meta.userEmail || userEmail,
+                }
+            );
         }
 
         return { sessionId, status: state || 'pending', settled: isSettled, pass };

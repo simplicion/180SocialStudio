@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:social_studio_mobile/core/network/api_exception.dart';
 import 'package:social_studio_mobile/core/providers.dart';
@@ -81,5 +82,44 @@ void main() {
     expect(ApiException.fromResponse(403, {'subscriptionExpired': true}).kind, ApiErrorKind.subscriptionExpired);
     expect(ApiException.fromResponse(403, {'companySuspended': true}).kind, ApiErrorKind.companySuspended);
     expect(FakeResponse.error(403, 'Forbidden').status, 403);
+  });
+
+  appTest('unified lock slider converts 28-30 days into Monthly Plan and removes clutter/emojis', (tester) async {
+    final b = seededBackend()
+      ..json('GET', '$sm/billing/status', {
+        'canAccess': false,
+        'isTrial': false,
+        'trialDaysRemaining': 0,
+        'hasActiveSubscription': false,
+        'hasActivePass': false,
+        'passDaysRemaining': 0,
+        'lockReason': 'subscriptionExpired',
+        'message': 'Trial expired',
+      });
+    final h = await pumpApp(tester, b);
+    await settle(tester);
+
+    expect(find.byType(FeatureLockView), findsOneWidget);
+    // Clutter & hand emoji removed
+    expect(find.text('Duration:'), findsNothing);
+    expect(find.textContaining('Slide the bar below to customize days'), findsNothing);
+    expect(find.textContaining('👉'), findsNothing);
+    expect(find.text('MOST POPULAR'), findsNothing);
+
+    // Initially 7 days custom access
+    expect(find.text('7 Days Access'), findsOneWidget);
+    expect(find.text('Slide to Pay — \$5.00'), findsOneWidget);
+
+    // Slide to full 30 days -> automatically turns into $20/mo Monthly Plan
+    final slider = tester.widget<Slider>(find.byKey(const Key('lock.daysSlider')));
+    expect(slider.min, 1);
+    expect(slider.max, 30);
+    slider.onChanged!(30);
+    await tester.pump();
+
+    expect(find.text('MONTHLY PLAN'), findsOneWidget);
+    expect(find.text('\$20.00 / mo'), findsOneWidget);
+    expect(find.text('Slide for Monthly — \$20/mo'), findsOneWidget);
+    expect(h.container.read(sessionProvider).value!.entitlement.hasSocial, isFalse);
   });
 }
