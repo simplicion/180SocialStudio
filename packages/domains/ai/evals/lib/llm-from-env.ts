@@ -18,7 +18,7 @@ import Anthropic from '@anthropic-ai/sdk';
  */
 function loadKeyFromBackendEnv(env: NodeJS.ProcessEnv = process.env) {
     if (env.ANTHROPIC_API_KEY && env.OPENAI_API_KEY) return;
-    const file = path.resolve(process.cwd(), 'apps/180-social-studio-backend/.env');
+    const file = path.resolve(process.cwd(), 'apps/backend/.env');
     try {
         const parsed = require('dotenv').parse(fs.readFileSync(file));
         const key = parsed.ANTHROPIC_API_KEY || parsed.CLAUDE_API_KEY;
@@ -103,7 +103,7 @@ export async function createPlatformLLM(env: NodeJS.ProcessEnv = process.env): P
         openaiKey: env.OPENAI_API_KEY || '', claudeKey: env.ANTHROPIC_API_KEY || env.CLAUDE_API_KEY || '', geminiKey: env.GEMINI_API_KEY || '',
     };
     const client = await aiProviderService.getClient(settings);
-    if (!client) throw new Error('No AI key in the environment or apps/180-social-studio-backend/.env (OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY).');
+    if (!client) throw new Error('No AI key in the environment or apps/backend/.env (OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY).');
     const inner = wrapAiClient(client, resolveAutopilotModels(client.provider, env));
     const models = resolveAutopilotModels(client.provider, env);
     const stats: InstrumentedLLM['stats'] = { calls: 0, failures: 0, refusals: 0, latencyMs: [], models: new Set([`${client.provider}:${models.bulk || 'default'}`]) };

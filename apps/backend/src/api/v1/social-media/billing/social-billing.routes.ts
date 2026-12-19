@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
+import { protect } from '../../../../middleware/auth';
 import { SocialBillingService } from './social-billing.service';
 
 const router = Router();
@@ -13,31 +13,14 @@ function extractUserFromRequest(req: Request): { id: string; email?: string; com
             companyId: user.companyId || headerCompanyId,
         };
     }
-
-    // Resilient fallback to Bearer token decoding if middleware didn't populate req.user
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.substring(7);
-        try {
-            const decoded = jwt.decode(token) as any;
-            if (decoded) {
-                return {
-                    id: decoded.id || decoded.userId || decoded.sub || 'creator_user',
-                    email: decoded.email,
-                    companyId: decoded.companyId || decoded.tenantId || decoded.cid || headerCompanyId,
-                };
-            }
-        } catch (_) {}
-    }
-
     return { id: 'creator_user', companyId: headerCompanyId };
 }
 
 /**
  * GET /api/v1/social-media/billing/status
- * Check trial status, active subscription, or recharge pass.
+ * Check trial status, active subscription, or recharge pass (requires verified identity).
  */
-router.get('/status', async (req: Request, res: Response) => {
+router.get('/status', protect, async (req: Request, res: Response) => {
     try {
         const user = extractUserFromRequest(req);
         const companyId = user.companyId || (req as any).companyId;
@@ -65,9 +48,9 @@ router.get('/plans', async (req: Request, res: Response) => {
 
 /**
  * POST /api/v1/social-media/billing/checkout
- * Initiate checkout for either monthly subscription ($20/mo) or daily recharge pass ($0.71/day)
+ * Initiate checkout for either monthly subscription ($20/mo) or custom pass ($0.71/day, >=28d => monthly)
  */
-router.post('/checkout', async (req: Request, res: Response) => {
+router.post('/checkout', protect, async (req: Request, res: Response) => {
     try {
         const user = extractUserFromRequest(req);
         const companyId = user.companyId || (req as any).companyId;
@@ -89,21 +72,52 @@ router.post('/checkout', async (req: Request, res: Response) => {
 
 /**
  * POST /api/v1/social-media/billing/activate
- * Direct activation of monthly subscription or daily recharge pass
+ * Verifies a settled 180 Pay session before unlocking access (prevents unverified self-activation).
  */
-router.post('/activate', async (req: Request, res: Response) => {
+router.post('/activate', protect, async (req: Request, res: Response) => {
     try {
         const user = extractUserFromRequest(req);
         const companyId = user.companyId || (req as any).companyId || user.id;
+        const { sessionId, type, days, amount } = req.body || {};
 
-        const { type, days, amount } = req.body;
+        if (typeof sessionId === 'string' && sessionId.trim().length > 0) {
+            const verification = await SocialBillingService.verifyCheckoutSession(
+                sessionId.trim(),
+                user.id,
+                companyId,
+                user.email
+            );
+            if (!verification.settled) {
+                return res.status(402).json({
+                    success: false,
+                    error: 'PAYMENT_NOT_SETTLED',
+                    message: 'Payment session is not settled yet.',
+                    status: verification.status,
+                });
+            }
+            const status = await SocialBillingService.getBillingStatus(user.id, companyId, user.email);
+            return res.json({ success: true, pass: verification.pass, ...status });
+        }
+
+        const allowUnverifiedDev =
+            process.env.NODE_ENV !== 'production' &&
+            process.env.ALLOW_UNVERIFIED_BILLING_ACTIVATE === 'true';
+        if (!allowUnverifiedDev) {
+            return res.status(402).json({
+                success: false,
+                error: 'PAYMENT_VERIFICATION_REQUIRED',
+                message: 'A settled 180 Pay sessionId is required to activate access.',
+            });
+        }
+
         const pass = await SocialBillingService.activatePass(user.id, companyId, {
             type: type === 'recharge' ? 'recharge' : 'monthly',
             days: days ? parseInt(days, 10) : undefined,
             amount: amount ? parseFloat(amount) : undefined,
+            userEmail: user.email,
         });
 
-        const status = await SocialBillingService.getBillingStatus(user.id, companyId);
+        const status = await SocialBillingService.getBillingStatus(user.id, companyId, user.email);
         return res.json({ success: true, pass, ...status });
     } catch (error: any) {
         console.error('[SocialBillingRoutes] Error activating pass:', error);
@@ -254,7 +268,7 @@ router.get('/pay-modal', (req: Request, res: Response) => {
  * GET /api/v1/social-media/billing/sessions/:sessionId/status
  * Poll or verify a 180 Pay checkout session and unlock creator pass once settled.
  */
-router.get('/sessions/:sessionId/status', async (req: Request, res: Response) => {
+router.get('/sessions/:sessionId/status', protect, async (req: Request, res: Response) => {
     try {
         const user = extractUserFromRequest(req);
         const companyId = user.companyId || (req as any).companyId;

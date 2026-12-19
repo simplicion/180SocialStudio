@@ -44,7 +44,7 @@ async function testHyperFrames() {
     const descriptor = HyperFramesRunner.generateCard(
       {
         type: "renderMotionGraphic",
-        templateId: "vox-explainer",
+        templateId: "explainer-card",
         title: "Rule #1: High Retention Cut",
         subtitle: "Never leave more than 150ms of dead air",
         tag: "EDIT RULE",
@@ -118,8 +118,14 @@ async function testHyperFrames() {
       throw new Error("AI Director failed to autonomously place motion graphics based on transcript cues");
     }
 
-    const hasHormozi = motionOps.some((o: any) => o.templateId === "hormozi-counter" && o.metricValue.includes("$100,000"));
-    const hasVox = motionOps.some((o: any) => o.templateId === "vox-explainer");
+    const hasHormozi = motionOps.some(
+      (o: any) =>
+        (o.templateId === "hormozi-counter" || o.templateId === "metric-counter") &&
+        String(o.metricValue || "").includes("$100,000")
+    );
+    const hasVox = motionOps.some(
+      (o: any) => o.templateId === "vox-explainer" || o.templateId === "explainer-card"
+    );
 
     if (!hasHormozi && !hasVox) {
       throw new Error("Expected AI Director to detect $100,000 metric or secret explainer cue");

@@ -11,6 +11,8 @@ export interface HyperFramesCardProps {
 }
 
 export type HyperFramesTemplateId =
+  | "explainer-card"
+  | "metric-counter"
   | "vox-explainer"
   | "hormozi-counter"
   | "saas-callout"
@@ -42,6 +44,7 @@ export function buildHyperFramesSvg(
   const tag = escapeXml(props.tag || "INSIGHT");
 
   switch (templateId) {
+    case "metric-counter":
     case "hormozi-counter": {
       const width = 720;
       const height = 300;
@@ -69,6 +72,7 @@ export function buildHyperFramesSvg(
       return { svg, width, height, defaultYOffset: 160 };
     }
 
+    case "explainer-card":
     case "vox-explainer": {
       const width = 860;
       const height = 260;

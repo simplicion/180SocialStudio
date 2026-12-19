@@ -12,8 +12,6 @@ import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
-import jwt from 'jsonwebtoken';
-import crypto from 'crypto';
 
 import { protect, AuthenticatedRequest } from './middleware/auth';
 import authRoutes from './routes/auth.routes';
@@ -25,6 +23,8 @@ const mediaEditorRoutes = require('./api/v1/media-editor/media-editor.routes').d
 const { oauthCallbackRouter } = require('./api/v1/social-media/accounts/social-account.routes');
 const { metaWebhookRouter } = require('./api/v1/social-media/webhooks/meta-webhook.routes');
 const { socialBillingWebhookHandler } = require('./api/v1/social-media/billing/social-billing.routes');
+const { SocialBillingService } = require('./api/v1/social-media/billing/social-billing.service');
+const desktopRoutes = require('./api/v1/desktop/desktop.routes').default;
 
 const app = express();
 const server = http.createServer(app);
@@ -165,67 +165,27 @@ app.get('/api/feature-flags', (req: Request, res: Response) => {
     });
 });
 
-app.get('/api/billing', (req: Request, res: Response) => {
-    res.json({
-        status: 'active',
-        plan: 'pro_creator',
-        canAccess: true,
-    });
-});
-
-// Mock task/user endpoints for mobile app compatibility
-app.get('/api/tasks', (req: Request, res: Response) => res.json({ tasks: [] }));
-app.post('/api/tasks', (req: Request, res: Response) => res.json({ task: req.body }));
-app.get('/api/users', (req: Request, res: Response) => res.json({ users: [] }));
-app.get('/api/clients', (req: Request, res: Response) => res.json({ clients: [] }));
-app.post(['/api/desktop/devices/register', '/desktop/devices/register'], (req: Request, res: Response) => {
-    let companyId = 'default_creator_company';
-    let userId = 'creator_user';
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.substring(7);
-        try {
-            const decoded = jwt.decode(token) as any;
-            if (decoded) {
-                userId = decoded.id || decoded.userId || decoded.sub || userId;
-                companyId = decoded.companyId || decoded.tenantId || decoded.cid || companyId;
-            }
-        } catch (_) {}
+app.get('/api/billing', protect, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+        const userId = req.user?.id || 'creator_user';
+        const companyId = req.user?.companyId || req.companyId;
+        const status = await SocialBillingService.getBillingStatus(userId, companyId, req.user?.email);
+        return res.json({
+            status: status.canAccess ? 'active' : 'expired',
+            plan: status.hasActiveSubscription ? 'pro_monthly' : status.hasActivePass ? 'daily_pass' : 'none',
+            canAccess: status.canAccess,
+            isPaidPlan: status.canAccess,
+            isExpired: !status.canAccess,
+            enabledApps: status.canAccess ? ['social-media', 'social_media'] : [],
+        });
+    } catch (err: any) {
+        return res.status(500).json({ success: false, error: 'BILLING_CHECK_FAILED', message: err.message });
     }
+});
 
-    const body = req.body || {};
-    const deviceId = body.deviceId || ('device_' + crypto.randomUUID().replace(/-/g, ''));
-    const secret = process.env.DESKTOP_DEVICE_JWT_SECRET || process.env.JWT_SECRET || '180_social_studio_desktop_device_secret_32chars_long';
-    const typ = 'native-device';
-    const deviceToken = jwt.sign(
-        { typ, cid: companyId, did: deviceId, platform: body.platform || 'android' },
-        secret,
-        {
-            algorithm: 'HS256',
-            subject: userId,
-            expiresIn: 30 * 24 * 60 * 60,
-        }
-    );
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-    return res.status(200).json({
-        success: true,
-        deviceId,
-        token: deviceToken,
-        expiresAt,
-        renewed: true,
-        kind: 'native-device',
-    });
-});
-app.get(['/api/desktop/devices', '/desktop/devices'], (req: Request, res: Response) => res.json({ success: true, devices: [] }));
-app.delete(['/api/desktop/devices/:id', '/desktop/devices/:id'], (req: Request, res: Response) => res.json({ success: true, message: 'Device revoked' }));
-app.get(['/api/desktop/push/status', '/desktop/push/status'], (req: Request, res: Response) => {
-    return res.json({
-        success: true,
-        configured: Boolean(process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.FCM_SERVER_KEY),
-        provider: 'fcm',
-    });
-});
-app.put(['/api/desktop/devices/:id/push-token', '/desktop/devices/:id/push-token'], (req: Request, res: Response) => res.json({ success: true }));
+// Real Redis-backed Desktop/Mobile device registration, revocation, and push token routes
+app.use('/api/desktop', protect, desktopRoutes);
+app.use('/desktop', protect, desktopRoutes);
 
 // ─── Error Handling ───────────────────────────────────────────────────────────
 app.use((err: any, req: Request, res: Response, next: NextFunction) => {

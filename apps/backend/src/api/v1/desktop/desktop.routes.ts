@@ -1,5 +1,13 @@
 import { Router, Request, Response } from 'express';
-const pushRoutes = Router(); pushRoutes.get('/status', (req, res) => res.json({ enabled: false }));
+const pushRoutes = Router();
+pushRoutes.get('/status', (_req, res) => {
+  const configured = Boolean(
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.GOOGLE_APPLICATION_CREDENTIALS ||
+    process.env.FCM_SERVER_KEY
+  );
+  return res.json({ success: true, enabled: configured, configured, provider: 'fcm' });
+});
 const installSocialPushHooks = () => {};
 import { DeviceLimitError, DeviceRecord, listDevices, registerDevice, requestDeviceId, revokeDevice, setDevicePushToken } from './desktop-device';
 

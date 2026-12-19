@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma, requestContext } from '@workspace/db';
@@ -17,9 +18,92 @@ export interface AuthenticatedRequest extends Request {
     files?: any;
 }
 
+const verifiedSsoCache = new Map<string, { payload: any; expiresAtMs: number }>();
+
+export function clearAuthTokenCache(): void {
+    verifiedSsoCache.clear();
+}
+
+function getJwtSecret(): string {
+    const secret = process.env.JWT_SECRET || process.env.JWT_ACCESS_SECRET;
+    if (secret && secret.trim().length > 0) return secret;
+    if (process.env.NODE_ENV === 'production') {
+        throw new Error('JWT_SECRET must be configured in production.');
+    }
+    return '180_social_studio_jwt_secret_dev';
+}
+
+async function verify180CoreSsoToken(token: string): Promise<any | null> {
+    const unverified = jwt.decode(token) as any;
+    if (unverified?.exp && typeof unverified.exp === 'number' && unverified.exp * 1000 <= Date.now()) {
+        const expiredErr: any = new Error('Token expired');
+        expiredErr.name = 'TokenExpiredError';
+        throw expiredErr;
+    }
+
+    const identitySecret = process.env.IDENTITY_JWT_SECRET || process.env.IDENTITY_JWT_PUBLIC_KEY;
+    if (identitySecret && identitySecret.trim().length > 0) {
+        try {
+            return jwt.verify(token, identitySecret) as any;
+        } catch (err: any) {
+            if (err?.name === 'TokenExpiredError') throw err;
+        }
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const cached = verifiedSsoCache.get(tokenHash);
+    if (cached && cached.expiresAtMs > Date.now()) {
+        return cached.payload;
+    }
+    verifiedSsoCache.delete(tokenHash);
+
+    const identityServer = (process.env.IDENTITY_SERVER_URL || 'https://api.180core.cloud').replace(/\/+$/, '');
+    const endpoints = [
+        `${identityServer}/api/oauth/userinfo`,
+        `${identityServer}/api/v1/auth/userinfo`,
+    ];
+
+    for (const url of endpoints) {
+        try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 4000);
+            const res = await fetch(url, {
+                headers: { Authorization: `Bearer ${token}` },
+                signal: controller.signal,
+            }).finally(() => clearTimeout(timer));
+
+            if (res.ok) {
+                const body: any = await res.json();
+                const profile = body?.user || body;
+                const uid = profile?.id || profile?.userId || profile?.sub;
+                const uemail = profile?.email;
+                if (uid || uemail) {
+                    const normalized = {
+                        ...profile,
+                        id: uid || uemail,
+                        email: uemail,
+                        companyId: profile.companyId || profile.tenantId || profile.cid || unverified?.companyId,
+                        role: profile.role || unverified?.role || 'creator',
+                        name: profile.name || profile.displayName || unverified?.name,
+                    };
+                    const jwtExpMs = unverified?.exp ? Number(unverified.exp) * 1000 : Date.now() + 5 * 60 * 1000;
+                    const ttlUntil = Math.min(jwtExpMs, Date.now() + 5 * 60 * 1000);
+                    if (verifiedSsoCache.size > 5000) verifiedSsoCache.clear();
+                    verifiedSsoCache.set(tokenHash, { payload: normalized, expiresAtMs: ttlUntil });
+                    return normalized;
+                }
+            }
+        } catch {
+            // Try next userinfo endpoint
+        }
+    }
+
+    return null;
+}
+
 /**
  * Verifies the JWT Bearer token and attaches user identity to req.user.
- * Also reliably resolves tenant context (companyId) for SSO tokens and attaches to requestContext.
+ * Supports locally signed JWTs and authoritatively verified 180 Core SSO tokens.
  */
 export async function protect(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
@@ -35,40 +119,29 @@ export async function protect(req: AuthenticatedRequest, res: Response, next: Ne
             return res.status(401).json({ success: false, error: 'Authentication required. Please log in.' });
         }
 
-        const secret = process.env.JWT_SECRET || process.env.JWT_ACCESS_SECRET || '180_social_studio_jwt_secret_dev';
+        const secret = getJwtSecret();
         let decoded: any;
         try {
             decoded = jwt.verify(token, secret) as any;
         } catch (verifyErr: any) {
-            // Check if this token is an SSO token issued by 180 Identity
-            const unverified = jwt.decode(token) as any;
-            if (unverified && (unverified.id || unverified.userId || unverified.sub || unverified.email)) {
-                // Allow SSO token identity to persist; subscription access guard handles entitlement expiry
-                decoded = unverified;
-            } else {
-                if (verifyErr.name === 'TokenExpiredError') {
-                    return res.status(401).json({ success: false, error: 'Session expired. Please refresh your token.', code: 'TOKEN_EXPIRED' });
-                }
+            if (verifyErr.name === 'TokenExpiredError') {
+                return res.status(401).json({ success: false, error: 'Session expired. Please refresh your token.', code: 'TOKEN_EXPIRED' });
+            }
+            const verifiedSso = await verify180CoreSsoToken(token);
+            if (!verifiedSso) {
                 return res.status(401).json({ success: false, error: 'Invalid or expired token.' });
             }
+            decoded = verifiedSso;
         }
 
         const userId = decoded.id || decoded.userId || decoded.sub || 'creator_user';
         const userEmail = decoded.email;
 
-        // Resolve companyId with resilient multi-tier fallback:
-        // 1. Direct claims in token (companyId, tenantId, cid)
+        // Resolve companyId with strict priority:
+        // 1. Direct verified claims in token (companyId, tenantId, cid)
         let resolvedCompanyId: string | undefined = decoded.companyId || decoded.tenantId || decoded.cid;
 
-        // 2. Client headers if provided (x-company-id, x-workspace-id)
-        if (!resolvedCompanyId) {
-            const headerCid = (req.headers['x-company-id'] || req.headers['x-workspace-id']) as string | undefined;
-            if (headerCid && typeof headerCid === 'string' && headerCid.trim().length > 0) {
-                resolvedCompanyId = headerCid.trim();
-            }
-        }
-
-        // 3. Database lookup for user's assigned company or active company
+        // 2. Database lookup for user's assigned company BEFORE trusting any client header
         if (!resolvedCompanyId) {
             try {
                 const db = prisma as any;
@@ -78,7 +151,7 @@ export async function protect(req: AuthenticatedRequest, res: Response, next: Ne
                         where: {
                             OR: [
                                 ...(userId ? [{ id: userId }] : []),
-                                ...(userEmail ? [{ email: userEmail }] : []),
+                                ...(userEmail ? [{ email: String(userEmail).toLowerCase() }] : []),
                             ],
                         },
                         select: { id: true, companyId: true },
@@ -88,20 +161,30 @@ export async function protect(req: AuthenticatedRequest, res: Response, next: Ne
                 if (dbUser?.companyId) {
                     resolvedCompanyId = dbUser.companyId;
                 } else {
-                    const existingCompany = await db.company.findFirst({ select: { id: true } });
-                    if (existingCompany?.id) {
-                        resolvedCompanyId = existingCompany.id;
-                    } else {
-                        const defaultCo = await db.company.upsert({
-                            where: { id: 'default_creator_company' },
-                            update: {},
-                            create: {
-                                id: 'default_creator_company',
-                                name: userEmail ? `${userEmail.split('@')[0]}'s Studio` : 'My Studio',
-                                slug: 'studio',
-                            },
-                        });
-                        resolvedCompanyId = defaultCo.id;
+                    const headerCid = (req.headers['x-company-id'] || req.headers['x-workspace-id']) as string | undefined;
+                    if (headerCid && typeof headerCid === 'string' && headerCid.trim().length > 0 && !dbUser) {
+                        const hdrCo = await db.company.findUnique({ where: { id: headerCid.trim() }, select: { id: true } }).catch(() => null);
+                        if (hdrCo?.id) {
+                            resolvedCompanyId = hdrCo.id;
+                        }
+                    }
+
+                    if (!resolvedCompanyId) {
+                        const existingCompany = await db.company.findFirst({ select: { id: true } });
+                        if (existingCompany?.id) {
+                            resolvedCompanyId = existingCompany.id;
+                        } else {
+                            const defaultCo = await db.company.upsert({
+                                where: { id: 'default_creator_company' },
+                                update: {},
+                                create: {
+                                    id: 'default_creator_company',
+                                    name: userEmail ? `${userEmail.split('@')[0]}'s Studio` : 'My Studio',
+                                    slug: 'studio',
+                                },
+                            });
+                            resolvedCompanyId = defaultCo.id;
+                        }
                     }
 
                     if (dbUser && !dbUser.companyId && resolvedCompanyId) {
@@ -135,7 +218,6 @@ export async function protect(req: AuthenticatedRequest, res: Response, next: Ne
 
         (req as any).companyId = resolvedCompanyId;
 
-        // Run downstream handlers inside requestContext so AsyncLocalStorage has tenant scope
         if (requestContext && typeof requestContext.run === 'function') {
             return requestContext.run({ companyId: resolvedCompanyId, userId }, () => next());
         }

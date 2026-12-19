@@ -5,8 +5,23 @@ import { protect, AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router();
 
-const JWT_SECRET = process.env.JWT_SECRET || process.env.JWT_ACCESS_SECRET || '180_social_studio_jwt_secret_dev';
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || '180_social_studio_refresh_secret_dev';
+function getJwtSecret(): string {
+    const s = process.env.JWT_SECRET || process.env.JWT_ACCESS_SECRET;
+    if (s && s.trim().length > 0) return s;
+    if (process.env.NODE_ENV === 'production') {
+        throw new Error('JWT_SECRET must be configured in production.');
+    }
+    return '180_social_studio_jwt_secret_dev';
+}
+
+function getJwtRefreshSecret(): string {
+    const s = process.env.JWT_REFRESH_SECRET;
+    if (s && s.trim().length > 0) return s;
+    if (process.env.NODE_ENV === 'production') {
+        throw new Error('JWT_REFRESH_SECRET must be configured in production.');
+    }
+    return '180_social_studio_refresh_secret_dev';
+}
 
 function mintTokens(user: any, companyId?: string) {
     const payload = {
@@ -18,8 +33,8 @@ function mintTokens(user: any, companyId?: string) {
         name: user.name || user.username || user.email,
     };
 
-    const accessToken = jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
-    const refreshToken = jwt.sign({ id: user.id, tokenType: 'refresh' }, JWT_REFRESH_SECRET, { expiresIn: '30d' });
+    const accessToken = jwt.sign(payload, getJwtSecret(), { expiresIn: '7d' });
+    const refreshToken = jwt.sign({ id: user.id, tokenType: 'refresh' }, getJwtRefreshSecret(), { expiresIn: '30d' });
 
     return { accessToken, refreshToken, expiresIn: 7 * 24 * 3600 };
 }
@@ -444,17 +459,25 @@ router.post('/refresh', async (req: Request, res: Response) => {
 
         let decoded: any = null;
         try {
-            decoded = jwt.verify(refreshToken, JWT_REFRESH_SECRET) as any;
-        } catch (verifyErr) {
-            // Check if refreshToken is an SSO token from 180 Identity
-            const unverified = jwt.decode(refreshToken) as any;
-            if (unverified && (unverified.id || unverified.userId || unverified.sub || unverified.email)) {
-                decoded = {
-                    id: unverified.id || unverified.userId || unverified.sub,
-                    email: unverified.email,
-                    companyId: unverified.companyId || unverified.tenantId,
-                };
-            }
+            decoded = jwt.verify(refreshToken, getJwtRefreshSecret()) as any;
+        } catch {
+            const identityServer = (process.env.IDENTITY_SERVER_URL || 'https://api.180core.cloud').replace(/\/+$/, '');
+            try {
+                const resUi = await fetch(`${identityServer}/api/oauth/userinfo`, {
+                    headers: { Authorization: `Bearer ${refreshToken}` },
+                });
+                if (resUi.ok) {
+                    const ui: any = await resUi.json();
+                    const profile = ui?.user || ui;
+                    if (profile?.id || profile?.sub || profile?.email) {
+                        decoded = {
+                            id: profile.id || profile.sub,
+                            email: profile.email,
+                            companyId: profile.companyId || profile.tenantId,
+                        };
+                    }
+                }
+            } catch (_) {}
         }
 
         if (!decoded) {
